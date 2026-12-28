@@ -1,0 +1,249 @@
+import { randomInt } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import wwebjs from "whatsapp-web.js";
+import { gravarPrivado, lerJson } from "./arquivos.js";
+import { Historico } from "./historico.js";
+import { conversar, transcrever } from "./ia.js";
+import { Limite } from "./limite.js";
+import { log } from "./log.js";
+import { figurinhaParaImagem, imagemParaFigurinha, prepararAudio, videoParaFigurinha } from "./midia.js";
+
+const { MessageMedia } = wwebjs;
+
+const MAX_TEXTO = 1000; // caracteres por mensagem mandados para a IA
+const MAX_BYTES = 20 * 1024 * 1024;
+const IDADE_MAXIMA = 2 * 60; // segundos; evita responder a fila que chega após uma queda
+
+const idTexto = (id) => (typeof id === "string" ? id : (id?._serialized ?? id?.$1 ?? ""));
+// "5511999@c.us" e "5511999:12@c.us" são a mesma conta.
+const usuario = (id) => idTexto(id).replace(/(:\d+)?@.*/, "");
+const escapar = (texto) => texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const cortar = (texto) => (texto.length > MAX_TEXTO ? `${texto.slice(0, MAX_TEXTO)}…` : texto);
+
+export class ErroDeUso extends Error {}
+
+function comPrazo(promessa, ms, oque) {
+	let relogio;
+	const prazo = new Promise((_, reject) => {
+		relogio = setTimeout(() => reject(new Error(`${oque} demorou demais`)), ms);
+	});
+	return Promise.race([promessa, prazo]).finally(() => clearTimeout(relogio));
+}
+
+export class Bot {
+	constructor(cfg, { limite, historico } = {}) {
+		this.cfg = cfg;
+		this.limite = limite ?? new Limite(cfg.limitePorHora, path.join(cfg.dados, "limite.json"));
+		this.historico = historico ?? new Historico(cfg.maxHistorico);
+		this.arquivoGrupo = path.join(cfg.dados, "grupo.json");
+		const salvo = lerJson(this.arquivoGrupo, {});
+		this.grupo = cfg.grupoId || salvo.id || "";
+		// Só quem vê o log tem o código, então ninguém ativa o bot em outro grupo.
+		this.codigo = salvo.codigo || String(randomInt(100_000, 1_000_000));
+		gravarPrivado(this.arquivoGrupo, JSON.stringify({ id: salvo.id, codigo: this.codigo }));
+		this.limiteAudio = new Limite(cfg.transcricao.minutosPorHora * 60, path.join(cfg.dados, "limite-audio.json"));
+		this.meusIds = new Set();
+		this.fila = Promise.resolve();
+		this.comandos = {
+			fig: this.figurinha,
+			img: this.imagem,
+			escreva: this.escreva,
+			reseta: this.reseta,
+			reset: this.reseta,
+		};
+	}
+
+	// O WhatsApp identifica a conta pelo número e por um "LID"; menções usam qualquer um.
+	definirIds(ids) {
+		this.meusIds = new Set(ids.map(usuario).filter(Boolean));
+	}
+
+	interpretar(mensagem) {
+		let texto = mensagem.body ?? "";
+		let mencionado = (mensagem.mentionedIds ?? []).some((id) => this.meusIds.has(usuario(id)));
+		for (const id of this.meusIds) texto = texto.replaceAll(`@${id}`, " ");
+		// Aceita também quem digita "@Tonho" sem escolher o contato na lista.
+		const digitado = new RegExp(`(^|\\s)@${escapar(this.cfg.nome)}(?![\\p{L}\\p{N}_])`, "giu");
+		if (digitado.test(texto)) {
+			mencionado = true;
+			texto = texto.replace(digitado, "$1");
+		}
+		// Menções a outras pessoas trazem o número delas: não vai para a IA.
+		texto = texto.replace(/@\d{6,}/g, "@alguém").trim();
+
+		const primeira = texto.split(/\s/, 1)[0].toLowerCase();
+		const nome = primeira.startsWith(this.cfg.prefixo) ? primeira.slice(this.cfg.prefixo.length) : "";
+		const comando = Object.hasOwn(this.comandos, nome) ? nome : null;
+		return { texto, mencionado, comando };
+	}
+
+	get comandoAtivar() {
+		return `${this.cfg.prefixo}ativar ${this.codigo}`;
+	}
+
+	ativar(mensagem) {
+		this.grupo = mensagem.from;
+		gravarPrivado(this.arquivoGrupo, JSON.stringify({ id: this.grupo, codigo: this.codigo }));
+		log.info("Grupo ativado. Todos os outros serão ignorados.");
+		return mensagem.reply(`Cheguei! 🎉 Me marca com @ ou usa ${Object.keys(this.comandos).slice(0, 4).map((c) => this.cfg.prefixo + c).join(", ")}.`);
+	}
+
+	// Entrada de toda mensagem recebida. A fila mantém a ordem da conversa.
+	receber(mensagem) {
+		if (mensagem.fromMe || !mensagem.from?.endsWith("@g.us")) return this.fila;
+		if (Date.now() / 1000 - mensagem.timestamp > IDADE_MAXIMA) return this.fila;
+		if (!this.cfg.grupoId && mensagem.body?.trim() === this.comandoAtivar) {
+			this.fila = this.fila
+				.then(() => this.ativar(mensagem))
+				.catch((erro) => log.erro(`Falha ao ativar: ${erro?.message ?? erro}`));
+			return this.fila;
+		}
+		const pedido = this.interpretar(mensagem);
+		const chamado = pedido.comando || pedido.mencionado;
+		if (mensagem.from !== this.grupo) {
+			if (chamado) log.info("Chamado ignorado: veio de um grupo que não está ativado.");
+			return this.fila;
+		}
+		if (!chamado) {
+			// Ajuda a diagnosticar se o WhatsApp mudar o formato das menções.
+			if (mensagem.mentionedIds?.length) log.info("Menção ignorada: não era para o bot.");
+			return this.fila;
+		}
+
+		const situacao = this.limite.pedir();
+		if (situacao === "calado") return this.fila;
+		this.fila = this.fila
+			.then(() => (situacao === "avisar" ? this.avisarLimite(mensagem) : this.atender(mensagem, pedido)))
+			.catch((erro) => log.erro(`Falha ao atender: ${erro?.message ?? erro}`));
+		return this.fila;
+	}
+
+	async avisarLimite(mensagem) {
+		log.aviso(`Limite de ${this.cfg.limitePorHora} respostas por hora atingido.`);
+		await mensagem.reply(
+			`Bati meu limite de ${this.cfg.limitePorHora} respostas por hora 😴 Volto em uns ${this.limite.minutosParaLiberar()} min.`
+		);
+	}
+
+	async atender(mensagem, { comando, texto }) {
+		const reagir = (emoji) =>
+			mensagem.react(emoji).catch((erro) => log.aviso(`Não consegui reagir: ${erro?.message ?? erro}`));
+		log.info(comando ? `Comando ${this.cfg.prefixo}${comando}` : "Menção");
+		if (comando) await reagir("⏳");
+		try {
+			if (comando) await this.comandos[comando].call(this, mensagem);
+			else await this.conversa(mensagem, texto);
+			if (comando) await reagir("✅");
+		} catch (erro) {
+			await reagir("❌");
+			if (erro instanceof ErroDeUso) return mensagem.reply(erro.message);
+			log.erro(`${comando ?? "conversa"}: ${erro?.message ?? erro}`);
+		}
+	}
+
+	async citada(mensagem) {
+		if (!mensagem.hasQuotedMsg) return null;
+		return comPrazo(mensagem.getQuotedMessage(), 20_000, "Buscar a mensagem citada");
+	}
+
+	async baixar(mensagem) {
+		const midia = await comPrazo(mensagem.downloadMedia(), 60_000, "Baixar a mídia");
+		if (!midia?.data) throw new ErroDeUso("Não consegui baixar essa mídia. Manda de novo?");
+		const dados = Buffer.from(midia.data, "base64");
+		if (dados.length > MAX_BYTES) throw new ErroDeUso("Arquivo grande demais pra mim (máximo 20 MB).");
+		return { dados, mimetype: midia.mimetype ?? "" };
+	}
+
+	exigirIa(chave) {
+		if (!chave) throw new ErroDeUso("Ainda tô sem chave de IA. Quem cuida de mim precisa preencher o .env.");
+	}
+
+	async conversa(mensagem, texto) {
+		this.exigirIa(this.cfg.ia.chave);
+		const quem = mensagem._data?.notifyName || "Alguém";
+		let pergunta = `${quem}: ${cortar(texto || "(só te marcou, sem escrever nada)")}`;
+		const citada = await this.citada(mensagem).catch(() => null);
+		if (citada?.body) {
+			const autor = citada.fromMe ? this.cfg.nome : citada._data?.notifyName || "alguém";
+			const trecho = cortar(citada.body.replace(/@\d{6,}/g, "@alguém"));
+			pergunta = `[em resposta a ${autor}: "${trecho}"]\n${pergunta}`;
+		}
+
+		const grupo = mensagem.from;
+		const entrada = { role: "user", content: pergunta };
+		const chat = await mensagem.getChat().catch(() => null);
+		await chat?.sendStateTyping().catch(() => {});
+		try {
+			const resposta = await conversar(this.cfg.ia, [
+				{ role: "system", content: await this.persona() },
+				...this.historico.ler(grupo),
+				entrada,
+			]);
+			await mensagem.reply(resposta, undefined, { linkPreview: false });
+			this.historico.adicionar(grupo, entrada, { role: "assistant", content: resposta });
+		} finally {
+			await chat?.clearState().catch(() => {});
+		}
+	}
+
+	// Lida a cada resposta: dá para mudar o tom sem reiniciar.
+	async persona() {
+		const texto = await fs.readFile(this.cfg.persona, "utf8");
+		const agora = new Date().toLocaleString("pt-BR", { timeZone: this.cfg.fuso, dateStyle: "full", timeStyle: "short" });
+		return (
+			`${texto.replaceAll("{nome}", this.cfg.nome).trim()}\n\n` +
+			`Agora: ${agora}. As mensagens chegam como "Nome: texto"; responda só com o texto, sem prefixo de nome.`
+		);
+	}
+
+	async figurinha(mensagem) {
+		const alvo = mensagem.hasMedia ? mensagem : await this.citada(mensagem);
+		if (!["image", "video"].includes(alvo?.type) || !alvo.hasMedia) {
+			throw new ErroDeUso(`Manda uma imagem com a legenda ${this.cfg.prefixo}fig, ou responde a uma imagem com ${this.cfg.prefixo}fig.`);
+		}
+		const { dados } = await this.baixar(alvo);
+		const webp = alvo.type === "video" ? await videoParaFigurinha(this.cfg.ffmpeg, dados) : await imagemParaFigurinha(dados);
+		await mensagem.reply(new MessageMedia("image/webp", webp.toString("base64"), "figurinha.webp"), undefined, {
+			sendMediaAsSticker: true,
+			stickerName: this.cfg.nome,
+			stickerAuthor: this.cfg.nome,
+		});
+	}
+
+	async imagem(mensagem) {
+		const alvo = await this.citada(mensagem);
+		if (alvo?.type !== "sticker" || !alvo.hasMedia) {
+			throw new ErroDeUso(`Responde a uma figurinha com ${this.cfg.prefixo}img.`);
+		}
+		const { dados } = await this.baixar(alvo);
+		const png = await figurinhaParaImagem(dados);
+		await mensagem.reply(new MessageMedia("image/png", png.toString("base64"), "figurinha.png"));
+	}
+
+	async escreva(mensagem) {
+		const { maxSegundos } = this.cfg.transcricao;
+		const alvo = mensagem.hasMedia ? mensagem : await this.citada(mensagem);
+		if (!["ptt", "audio", "video"].includes(alvo?.type) || !alvo.hasMedia) {
+			throw new ErroDeUso(`Responde a um áudio ou vídeo com ${this.cfg.prefixo}escreva.`);
+		}
+		if (Number(alvo.duration) > maxSegundos) {
+			throw new ErroDeUso(`Áudio longo demais: só transcrevo até ${Math.floor(maxSegundos / 60)} min.`);
+		}
+		this.exigirIa(this.cfg.transcricao.chave);
+		// Sem duração conhecida, conta o máximo possível.
+		const segundos = Math.max(1, Math.ceil(Number(alvo.duration) || maxSegundos));
+		if (this.limiteAudio.pedir(segundos) !== "ok") {
+			throw new ErroDeUso("Já transcrevi áudio demais nessa última hora. Tenta mais tarde.");
+		}
+		const { dados } = await this.baixar(alvo);
+		const audio = await prepararAudio(this.cfg.ffmpeg, dados, maxSegundos);
+		const texto = await transcrever(this.cfg.transcricao, audio);
+		await mensagem.reply(texto ? `📝 ${texto}` : "Não entendi nada nesse áudio.");
+	}
+
+	async reseta(mensagem) {
+		this.historico.limpar(mensagem.from);
+		await mensagem.reply("Pronto, esqueci tudo. Quem são vocês mesmo?");
+	}
+}

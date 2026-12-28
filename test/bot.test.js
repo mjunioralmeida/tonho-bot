@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { apiFalsa, criarBot, falar, GRUPO, mensagem } from "./apoio.js";
+
+test("ignora conversa normal, nome solto, reply ao bot, privado e mensagem antiga", async (t) => {
+	const api = await apiFalsa(t, () => falar("oi"));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base });
+	const casos = [
+		mensagem("bom dia, galera"),
+		mensagem("o Tonho é engraçado"),
+		mensagem("contato@tonhobot.com"),
+		mensagem("kkkk", { citada: mensagem("piada", { fromMe: true }) }),
+		mensagem("/figura bonita"),
+		mensagem("/constructor"),
+		mensagem("@Tonho oi", { from: "5511999990000@c.us" }),
+		mensagem("@Tonho oi", { fromMe: true }),
+		mensagem("@Tonho oi", { timestamp: Math.floor(Date.now() / 1000) - 600 }),
+	];
+	for (const m of casos) await bot.receber(m);
+	assert.equal(api.pedidos.length, 0);
+	assert.ok(casos.every((m) => m.respostas.length === 0 && m.reacoes.length === 0));
+});
+
+test("responde a @ por LID, por número, em objeto e digitado", async (t) => {
+	const api = await apiFalsa(t, () => falar("fala!"));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base });
+	const casos = [
+		mensagem("@99887766554433 oi", { mentionedIds: ["99887766554433@lid"] }),
+		mensagem("@5500000000000 oi", { mentionedIds: ["5500000000000:7@c.us"] }),
+		mensagem("@99887766554433 oi", { mentionedIds: [{ $1: "99887766554433@lid" }] }),
+		mensagem("@tonho oi"),
+	];
+	for (const m of casos) await bot.receber(m);
+	assert.deepEqual(casos.map((m) => m.respostas[0]?.conteudo), Array(4).fill("fala!"));
+	assert.equal(api.pedidos[0].json.messages.at(-1).content, "Ana: oi");
+});
+
+test("pedido à IA: modelo, teto de tokens, persona e nenhum telefone", async (t) => {
+	const api = await apiFalsa(t, () => falar("ok"));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base, MAX_TOKENS: "77", BOT_NAME: "Zeca", REASONING_EFFORT: "none" });
+	const citada = mensagem("chama o @5582911112222", { _data: { notifyName: "Beto" } });
+	await bot.receber(mensagem("@Zeca o que acha do @5582933334444?", { citada }));
+	const { json, chave } = api.pedidos[0];
+	assert.equal(chave, "Bearer chave-de-teste");
+	assert.equal(json.model, "gpt-6-luna");
+	assert.equal(json.max_completion_tokens, 77);
+	assert.equal(json.reasoning_effort, "none");
+	assert.match(json.messages[0].content, /Você é Zeca/);
+	assert.match(json.messages.at(-1).content, /em resposta a Beto: "chama o @alguém"/);
+	assert.doesNotMatch(JSON.stringify(json.messages), /\d{8,}/);
+});
+
+test("limite: 30 respondem, um aviso, depois silêncio; vale após reiniciar", async (t) => {
+	const api = await apiFalsa(t, () => falar("oi"));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base });
+	const todas = Array.from({ length: 40 }, (_, i) => mensagem(`@Tonho ${i}`));
+	await Promise.all(todas.map((m) => bot.receber(m)));
+	const respostas = todas.flatMap((m) => m.respostas.map((r) => r.conteudo));
+	t.diagnostic(`40 menções -> ${api.pedidos.length} chamadas à IA, ${respostas.length} mensagens; última: "${respostas.at(-1)}"`);
+	assert.equal(api.pedidos.length, 30);
+	assert.equal(respostas.length, 31);
+	assert.match(respostas[30], /Bati meu limite de 30/);
+
+	const { Bot } = await import("../src/bot.js");
+	const reiniciado = new Bot(bot.cfg);
+	reiniciado.grupo = GRUPO;
+	const depois = mensagem("@Tonho voltou?");
+	await reiniciado.receber(depois);
+	assert.equal(depois.respostas.length, 0);
+});
+
+test("limite: libera quando a hora passa", async (t) => {
+	const { Limite } = await import("../src/limite.js");
+	const { pastaTemporaria } = await import("./apoio.js");
+	let agora = 1_000_000_000_000;
+	const limite = new Limite(2, `${pastaTemporaria(t)}/l.json`, () => agora);
+	const pedir = (min) => ((agora += min * 60_000), limite.pedir());
+	assert.deepEqual([pedir(0), pedir(30), pedir(1), pedir(1)], ["ok", "ok", "avisar", "calado"]);
+	// Aos 61 min libera uma vaga; estourar de novo não repete o aviso antes de 1 hora.
+	assert.deepEqual([pedir(29), pedir(1)], ["ok", "calado"]);
+});
+
+test("contexto: acumula, respeita o teto e /reseta limpa", async (t) => {
+	let n = 0;
+	const api = await apiFalsa(t, () => falar(`resposta ${++n}`));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base, MAX_HISTORICO: "4" });
+	for (let i = 1; i <= 5; i++) await bot.receber(mensagem(`@Tonho pergunta ${i}`));
+	const tamanhos = api.pedidos.map((p) => p.json.messages.length);
+	t.diagnostic(`mensagens por pedido: ${tamanhos.join(", ")}`);
+	assert.deepEqual(tamanhos, [2, 4, 6, 6, 6]); // sistema + até 4 do histórico + atual
+	assert.equal(api.pedidos[4].json.messages[1].content, "Ana: pergunta 3");
+
+	const reseta = mensagem("/reseta");
+	await bot.receber(reseta);
+	assert.deepEqual(reseta.reacoes, ["⏳", "✅"]);
+	assert.equal(bot.historico.ler(GRUPO).length, 0);
+	await bot.receber(mensagem("@Tonho e agora?"));
+	assert.equal(api.pedidos.at(-1).json.messages.length, 2);
+});
+
+test("modelo reserva entra quando o principal falha; 401 não tenta de novo", async (t) => {
+	const api = await apiFalsa(t, (p) => (p.json.model === "reserva" ? falar("reserva aqui", "length") : { status: 500, dados: {} }));
+	const m = mensagem("@Tonho oi");
+	await criarBot(t, { OPENAI_API_BASE: api.base }).receber(m);
+	assert.equal(m.respostas[0].conteudo, "reserva aqui…");
+
+	const recusa = await apiFalsa(t, () => ({ status: 401, dados: {} }));
+	const m2 = mensagem("@Tonho oi");
+	await criarBot(t, { OPENAI_API_BASE: recusa.base }).receber(m2);
+	assert.equal(recusa.pedidos.length, 1);
+	assert.deepEqual(m2.reacoes, ["❌"]);
+});
+
+test("só atende o grupo ativado com o código, lembra dele e pode ser movido", async (t) => {
+	const api = await apiFalsa(t, () => falar("oi"));
+	const { cfg } = criarBot(t, { OPENAI_API_BASE: api.base });
+	const { Bot } = await import("../src/bot.js");
+	const OUTRO = "120363000000000002@g.us";
+	const chamar = async (bot, body, from) => {
+		const m = mensagem(body, { from });
+		await bot.receber(m);
+		return m.respostas.length;
+	};
+	const bot = new Bot(cfg);
+	assert.equal(await chamar(bot, "@Tonho oi", GRUPO), 0);
+	assert.equal(await chamar(bot, "/ativar 000000", GRUPO), 0);
+	assert.equal(await chamar(bot, bot.comandoAtivar, GRUPO), 1);
+	const reiniciado = new Bot(cfg);
+	assert.equal(await chamar(reiniciado, "@Tonho oi", GRUPO), 1);
+	assert.equal(await chamar(reiniciado, "@Tonho oi", OUTRO), 0);
+	assert.equal(await chamar(reiniciado, bot.comandoAtivar, OUTRO), 1);
+	assert.equal(await chamar(reiniciado, "@Tonho oi", GRUPO), 0);
+	assert.equal(api.pedidos.length, 1);
+});
+
+test("sem chave: avisa no grupo e não chama nada", async (t) => {
+	const m = mensagem("@Tonho oi");
+	await criarBot(t, { OPENAI_API_KEY: "" }).receber(m);
+	assert.match(m.respostas[0].conteudo, /sem chave de IA/);
+});

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="Tonho, o bot do grupo">
+  <rect width="1200" height="360" rx="24" fill="#12372a"/>
+  <g font-family="'DejaVu Sans', Verdana, Arial, sans-serif">
+    <text x="80" y="178" font-size="108" font-weight="700" fill="#fbf6e9">Tonho</text>
+    <text x="84" y="236" font-size="30" fill="#cfe3d4">O bot do grupo que só fala</text>
+    <text x="84" y="276" font-size="30" fill="#cfe3d4">quando é chamado.</text>
+    <path d="M700 70h330a22 22 0 0 1 22 22v46a22 22 0 0 1-22 22H722l-22 18z" transform="translate(1752 0) scale(-1 1)" fill="#d6f5c6"/>
+    <text x="728" y="125" font-size="26" fill="#12372a">@Tonho, vai chover?</text>
+    <path d="M620 200h400a22 22 0 0 1 22 22v46a22 22 0 0 1-22 22H642l-22 18z" fill="#fbf6e9"/>
+    <text x="648" y="255" font-size="26" fill="#12372a">Só se lavar o carro.</text>
+  </g>
+</svg>

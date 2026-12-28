@@ -1,0 +1,158 @@
+<p align="center"><img src="docs/capa.svg" alt="Tonho, o bot do grupo que só fala quando é chamado" width="100%"></p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-GPL--3.0-12372a" alt="Licença GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/node-%E2%89%A5%2022.12-12372a" alt="Node.js 22.12 ou mais novo">
+  <img src="https://img.shields.io/badge/sistema-Linux-12372a" alt="Linux">
+</p>
+
+# Tonho
+
+Bot de WhatsApp para **um** grupo de amigos: conversa quando é marcado, faz
+figurinha e transcreve áudio.
+
+- **Fica quieto:** só responde a @ ou a um comando.
+- **Custo controlado:** limite de respostas por hora e teto de tokens por resposta.
+- **Do seu jeito:** a personalidade fica em um arquivo de texto.
+- **Se vira sozinho:** reconecta quando a internet cai.
+
+> [!WARNING]
+> **Use somente um número secundário e descartável.** O bot entra por QR Code no
+> WhatsApp Web, uma automação não oficial, e o número **pode ser banido**. Nunca
+> use seu número principal nem o número de uma empresa.
+
+**Neste README:** [Requisitos](#requisitos) · [Instalação](#instalação) ·
+[Comandos](#comandos) · [Configuração](#configuração-env) · [Custo](#custo) ·
+[Operação](#operação) · [Privacidade](#privacidade) · [Código](#código) ·
+[Créditos e licença](#créditos-e-licença)
+
+## Requisitos
+
+- Linux com systemd
+- Node.js 22.12 ou mais novo
+- ffmpeg do sistema: `sudo apt install ffmpeg`
+- Uma chave de API compatível com OpenAI. A assinatura do ChatGPT não serve: a
+  API é cobrada à parte, em <https://platform.openai.com>.
+
+## Instalação
+
+Baixe ou clone este repositório e, dentro da pasta:
+
+```bash
+sudo apt install ffmpeg
+npm install              # baixa também o Chrome que o bot usa
+./tonho.sh chave         # cria o .env, salva sua chave e liga o bot
+./tonho.sh qr            # escaneie com o número secundário
+```
+
+No celular do número secundário: **Aparelhos conectados > Conectar um aparelho**.
+Depois, coloque o número no grupo e mande lá a mensagem `/ativar CODIGO`. O
+código aparece em `./tonho.sh logs`. Para mudar de grupo, mande a mesma mensagem
+no grupo novo.
+
+## Comandos
+
+| No grupo | O que faz |
+| --- | --- |
+| `@Tonho ...` | Conversa. Se for resposta a uma mensagem, ele lê a mensagem citada. |
+| `/fig` | Imagem vira figurinha: na legenda ou em resposta. Vídeo e GIF viram figurinha animada (até 6 s). |
+| `/img` | Em resposta a uma figurinha, devolve a imagem. Se for animada, só o primeiro quadro. |
+| `/escreva` | Em resposta a um áudio ou vídeo, transcreve. |
+| `/reseta` | Apaga o contexto da conversa. |
+
+Ele ignora todo o resto: conversa normal, o nome sem @, resposta a uma mensagem
+dele sem marcar, conversa privada e outros grupos.
+
+## Configuração (.env)
+
+| Variável | Padrão | Para que serve |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | vazio | Sua chave. Sem ela, só `/fig`, `/img` e `/reseta` funcionam. |
+| `OPENAI_API_BASE` | OpenAI | Endereço de qualquer API compatível. |
+| `MODEL` / `FALLBACK_MODEL` | `gpt-6-luna` / `gpt-5.6-luna` | Modelo principal e reserva. |
+| `REASONING_EFFORT` | `none` | Deixe vazio se o provedor recusar o parâmetro. |
+| `TOKENS_PARAM` | `max_completion_tokens` | Alguns provedores usam `max_tokens`. |
+| `TRANSCRICAO_*` | OpenAI, `gpt-transcribe` | Base, chave e modelo só para `/escreva`. |
+| `LIMITE_POR_HORA` | 30 | Respostas em qualquer janela de 60 minutos. |
+| `MAX_TOKENS` | 300 | Teto de tokens por resposta. |
+| `MAX_HISTORICO` | 20 | Mensagens de contexto guardadas. |
+| `MAX_AUDIO_SEGUNDOS` | 300 | Duração máxima de um áudio. |
+| `MAX_AUDIO_MINUTOS_POR_HORA` | 15 | Soma de áudio transcrito por hora. |
+| `BOT_NAME`, `PREFIX`, `TIMEZONE` | Tonho, `/`, São Paulo | Nome, prefixo dos comandos e fuso. |
+| `GRUPO_ID` | vazio | Fixa o grupo pelo ID, sem usar `/ativar`. |
+
+O tom das respostas fica em `persona.txt` e vale na mensagem seguinte, sem
+reiniciar. Mudanças no `.env` exigem `./tonho.sh start` de novo.
+
+## Custo
+
+- Comandos e tentativas que falham também contam no limite por hora. Ao estourar,
+  o bot avisa uma vez e fica quieto. A contagem sobrevive a reinícios.
+- Preços da OpenAI em 27/12/2026: `gpt-6-luna` custa US$ 0,10 por milhão de tokens
+  de entrada e US$ 0,50 de saída; `gpt-transcribe`, US$ 0,0045 por minuto.
+- Estimativa: uma resposta comum sai por menos de US$ 0,001. O teto de áudio
+  equivale a cerca de US$ 0,07 por hora.
+- Defina também um limite de gasto no painel do provedor.
+
+## Operação
+
+```bash
+./tonho.sh start      # liga (e religa, se já estiver ligado)
+./tonho.sh stop       # desliga
+./tonho.sh status
+./tonho.sh logs       # Ctrl+C sai sem desligar
+./tonho.sh qr         # mostra o QR quando for preciso escanear
+./tonho.sh chave      # salva a chave de IA no .env e religa o bot
+./tonho.sh remover    # tira o serviço do systemd
+```
+
+O bot liga sozinho quando você entra na sua conta do Linux e para quando você
+sai. Para mantê-lo ligado mesmo sem login: `sudo loginctl enable-linger $USER`.
+
+Quando a conexão cai, ele tenta de novo sozinho, esperando de 5 segundos a 5
+minutos. Se o WhatsApp desvincular o aparelho, o log mostra
+`PRECISA ESCANEAR O QR`: rode `./tonho.sh qr`.
+
+**Não responde quando marcam?** Veja `./tonho.sh logs`. "Menção ignorada" quer
+dizer que o @ não foi reconhecido como sendo dele; digitar `@Tonho` à mão funciona.
+
+## Privacidade
+
+- Vão para a API: o que disserem ao bot, a mensagem citada, o nome de exibição de
+  quem falou e os áudios do `/escreva`. O resto da conversa do grupo não é enviado,
+  e números de telefone em menções são removidos. Avise o pessoal.
+- O contexto fica só na memória e some ao reiniciar.
+- A pasta `dados/` guarda a sessão do WhatsApp, que dá acesso à conta. Está fora
+  do Git; não copie nem compartilhe.
+
+## Código
+
+```text
+src/index.js      entrada: carrega o .env e liga o bot
+src/conexao.js    WhatsApp Web, QR e reconexão
+src/bot.js        menções, comandos e ativação do grupo
+src/ia.js         conversa e transcrição
+src/midia.js      figurinhas e áudio
+src/limite.js     limites por hora
+src/historico.js  contexto da conversa
+persona.txt       personalidade do bot
+tonho.sh          liga, desliga e acompanha o serviço
+test/             testes automáticos
+```
+
+Para testar:
+
+```bash
+npm test
+```
+
+Os testes usam uma API falsa local, sem gastar crédito nem tocar no WhatsApp.
+
+## Créditos e licença
+
+O Tonho é uma versão modificada e reescrita, em dezembro de 2026, de
+[monra-legacy](https://github.com/ramon-victor/monra-legacy), criado por
+**Ramon Victor** ([@ramon-victor](https://github.com/ramon-victor)).
+
+Licença [GPL-3.0](LICENSE), a mesma do original. Projeto independente, sem vínculo
+com o WhatsApp ou a Meta.
