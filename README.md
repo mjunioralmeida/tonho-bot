@@ -9,7 +9,8 @@
 # Tonho
 
 Bot de WhatsApp para **um** grupo de amigos: conversa quando é chamado, faz
-figurinha e transcreve áudio.
+figurinha, transcreve áudio e desenha o que pedirem. Dá para usar
+[sem pagar nada](#de-graça-com-groq-e-cloudflare).
 
 - **Fica quieto:** só responde quando é chamado: @, nome no começo, resposta a ele ou comando.
 - **Custo controlado:** limite de respostas por hora e teto de tokens por resposta.
@@ -31,8 +32,12 @@ figurinha e transcreve áudio.
 - Linux com systemd
 - Node.js 22.12 ou mais novo
 - ffmpeg do sistema: `sudo apt install ffmpeg`
-- Uma chave de API compatível com OpenAI. A assinatura do ChatGPT não serve: a
-  API é cobrada à parte, em <https://platform.openai.com>.
+- Uma chave de API compatível com OpenAI, para conversar e transcrever:
+  - [Groq](https://console.groq.com): tem plano grátis;
+  - [OpenAI](https://platform.openai.com): paga. A assinatura do ChatGPT não serve,
+    a API é cobrada à parte.
+- Opcional, para o `/imagina`: uma conta na [Cloudflare](https://dash.cloudflare.com),
+  que tem cota diária grátis.
 
 ## Instalação
 
@@ -49,6 +54,28 @@ No celular do número secundário: **Aparelhos conectados > Conectar um aparelho
 Depois, coloque o número no grupo e mande lá a mensagem `/ativar CODIGO`. O
 código aparece em `./tonho.sh logs`. Para mudar de grupo, mande a mesma mensagem
 no grupo novo.
+
+### De graça, com Groq e Cloudflare
+
+O padrão do `.env` é a OpenAI. Para usar a Groq, copie o `.env.example` para `.env` e
+troque estas linhas **antes** de rodar `./tonho.sh chave`:
+
+```ini
+OPENAI_API_BASE=https://api.groq.com/openai/v1
+MODEL=qwen/qwen3.8-27b
+FALLBACK_MODEL=openai/gpt-oss-120b
+REASONING_EFFORT=none
+FALLBACK_REASONING_EFFORT=low
+FALLBACK_MAX_TOKENS=800
+TRANSCRICAO_MODEL=whisper-large-v3-turbo
+```
+
+Para o `/imagina`, no painel da Cloudflare abra **Workers AI > REST API**, crie o token
+e rode `./tonho.sh imagem`, que pede o Account ID e o token.
+
+Em 29/12/2026, as cotas grátis eram de 100 respostas por dia em cada um dos dois
+modelos da Groq e cerca de 95 imagens por dia na Cloudflare. Quando a cota acaba, o bot
+reage com ❌ até liberar.
 
 ## Comandos
 
