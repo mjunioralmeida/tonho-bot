@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apiFalsa, criarBot, falar, GRUPO, mensagem } from "./apoio.js";
 
-test("ignora conversa normal, nome solto, reply ao bot, privado e mensagem antiga", async (t) => {
+test("ignora conversa normal, nome solto, reply a outra pessoa, privado e mensagem antiga", async (t) => {
 	const api = await apiFalsa(t, () => falar("oi"));
 	const bot = criarBot(t, { OPENAI_API_BASE: api.base });
 	const casos = [
 		mensagem("bom dia, galera"),
 		mensagem("o Tonho é engraçado"),
 		mensagem("contato@tonhobot.com"),
-		mensagem("kkkk", { citada: mensagem("piada", { fromMe: true }) }),
+		mensagem("kkkk", { citada: mensagem("piada") }),
+		mensagem("kkkk", { citada: mensagem("", { fromMe: true, type: "sticker" }) }),
+		mensagem("", { type: "sticker", citada: mensagem("piada", { fromMe: true }) }),
+		mensagem("e aí", { from: "120363000000000002@g.us", citada: mensagem("piada", { fromMe: true }) }),
 		mensagem("/figura bonita"),
 		mensagem("/constructor"),
 		mensagem("@Tonho oi", { from: "5511999990000@c.us" }),
@@ -33,6 +36,18 @@ test("responde a @ por LID, por número, em objeto e digitado", async (t) => {
 	for (const m of casos) await bot.receber(m);
 	assert.deepEqual(casos.map((m) => m.respostas[0]?.conteudo), Array(4).fill("fala!"));
 	assert.equal(api.pedidos[0].json.messages.at(-1).content, "Ana: oi");
+});
+
+test("responde a quem responde a uma mensagem dele, sem @, dentro do limite", async (t) => {
+	const api = await apiFalsa(t, () => falar("fala!"));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base, LIMITE_POR_HORA: "1" });
+	const citada = mensagem("piada", { fromMe: true });
+	const casos = [mensagem("não entendi", { citada }), mensagem("e essa?", { citada }), mensagem("oi?", { citada })];
+	for (const m of casos) await bot.receber(m);
+	assert.equal(api.pedidos.length, 1);
+	assert.equal(api.pedidos[0].json.messages.at(-1).content, '[em resposta a Tonho: "piada"]\nAna: não entendi');
+	assert.deepEqual(casos.map((m) => m.respostas.length), [1, 1, 0]);
+	assert.match(casos[1].respostas[0].conteudo, /limite/);
 });
 
 test("pedido à IA: modelo, teto de tokens, persona e nenhum telefone", async (t) => {

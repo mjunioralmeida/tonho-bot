@@ -105,6 +105,13 @@ export class Bot {
 			if (chamado) log.info("Chamado ignorado: veio de um grupo que não está ativado.");
 			return this.fila;
 		}
+		if (!chamado && pedido.texto && mensagem.hasQuotedMsg) {
+			// Só dá para saber de quem é a mensagem citada perguntando ao WhatsApp Web.
+			this.fila = this.fila
+				.then(async () => ((await this.respondeAoBot(mensagem)) ? this.despachar(mensagem, pedido) : undefined))
+				.catch((erro) => log.erro(`Falha ao atender: ${erro?.message ?? erro}`));
+			return this.fila;
+		}
 		if (!chamado) {
 			// Ajuda a diagnosticar se o WhatsApp mudar o formato das menções.
 			if (mensagem.mentionedIds?.length) log.info("Menção ignorada: não era para o bot.");
@@ -114,9 +121,20 @@ export class Bot {
 		const situacao = this.limite.pedir();
 		if (situacao === "calado") return this.fila;
 		this.fila = this.fila
-			.then(() => (situacao === "avisar" ? this.avisarLimite(mensagem) : this.atender(mensagem, pedido)))
+			.then(() => this.despachar(mensagem, pedido, situacao))
 			.catch((erro) => log.erro(`Falha ao atender: ${erro?.message ?? erro}`));
 		return this.fila;
+	}
+
+	async despachar(mensagem, pedido, situacao = this.limite.pedir()) {
+		if (situacao === "calado") return;
+		return situacao === "avisar" ? this.avisarLimite(mensagem) : this.atender(mensagem, pedido);
+	}
+
+	// Vale para textos do bot; reagir a uma figurinha dele não puxa conversa.
+	async respondeAoBot(mensagem) {
+		const citada = await this.citada(mensagem);
+		return Boolean(citada?.fromMe && citada.type === "chat");
 	}
 
 	async avisarLimite(mensagem) {
@@ -126,10 +144,10 @@ export class Bot {
 		);
 	}
 
-	async atender(mensagem, { comando, texto }) {
+	async atender(mensagem, { comando, texto, mencionado }) {
 		const reagir = (emoji) =>
 			mensagem.react(emoji).catch((erro) => log.aviso(`Não consegui reagir: ${erro?.message ?? erro}`));
-		log.info(comando ? `Comando ${this.cfg.prefixo}${comando}` : "Menção");
+		log.info(comando ? `Comando ${this.cfg.prefixo}${comando}` : mencionado ? "Menção" : "Resposta a uma mensagem do bot");
 		if (comando) await reagir("⏳");
 		try {
 			if (comando) await this.comandos[comando].call(this, mensagem);
