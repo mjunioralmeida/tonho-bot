@@ -8,6 +8,8 @@ test("ignora conversa normal, nome solto, reply a outra pessoa, privado e mensag
 	const casos = [
 		mensagem("bom dia, galera"),
 		mensagem("o Tonho é engraçado"),
+		mensagem("Tonhão chegou"),
+		mensagem("tonho@bot.com"),
 		mensagem("contato@tonhobot.com"),
 		mensagem("kkkk", { citada: mensagem("piada") }),
 		mensagem("kkkk", { citada: mensagem("", { fromMe: true, type: "sticker" }) }),
@@ -48,6 +50,15 @@ test("responde a quem responde a uma mensagem dele, sem @, dentro do limite", as
 	assert.equal(api.pedidos[0].json.messages.at(-1).content, '[em resposta a Tonho: "piada"]\nAna: não entendi');
 	assert.deepEqual(casos.map((m) => m.respostas.length), [1, 1, 0]);
 	assert.match(casos[1].respostas[0].conteudo, /limite/);
+});
+
+test("responde quando a mensagem começa com o nome", async (t) => {
+	const api = await apiFalsa(t, () => falar("fala!"));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base });
+	const casos = [mensagem("Tonho, qual a boa?"), mensagem("tonho e aí"), mensagem(" TONHO"), mensagem("Tonho?")];
+	for (const m of casos) await bot.receber(m);
+	assert.deepEqual(casos.map((m) => m.respostas[0]?.conteudo), Array(4).fill("fala!"));
+	assert.equal(api.pedidos[0].json.messages.at(-1).content, "Ana: Tonho, qual a boa?");
 });
 
 test("pedido à IA: modelo, teto de tokens, persona e nenhum telefone", async (t) => {

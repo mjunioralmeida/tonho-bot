@@ -11,7 +11,7 @@
 Bot de WhatsApp para **um** grupo de amigos: conversa quando é chamado, faz
 figurinha e transcreve áudio.
 
-- **Fica quieto:** só responde a @, a quem responde uma mensagem dele ou a um comando.
+- **Fica quieto:** só responde quando é chamado: @, nome no começo, resposta a ele ou comando.
 - **Custo controlado:** limite de respostas por hora e teto de tokens por resposta.
 - **Do seu jeito:** a personalidade fica em um arquivo de texto.
 - **Se vira sozinho:** reconecta quando a internet cai.
@@ -60,9 +60,10 @@ no grupo novo.
 | `/escreva` | Em resposta a um áudio ou vídeo, transcreve. |
 | `/reseta` | Apaga o contexto da conversa. |
 
-Responder a uma mensagem de texto dele também vale como chamado, sem precisar do @.
+Também valem como chamado, sem precisar do @: começar a mensagem com o nome
+(`Tonho, ...`) e responder a uma mensagem de texto dele.
 
-Ele ignora todo o resto: conversa normal, o nome sem @, resposta a uma figurinha
+Ele ignora todo o resto: conversa normal, o nome no meio da frase, resposta a uma figurinha
 dele, conversa privada e outros grupos.
 
 ## Configuração (.env)

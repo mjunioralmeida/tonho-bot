@@ -69,6 +69,8 @@ export class Bot {
 			mencionado = true;
 			texto = texto.replace(digitado, "$1");
 		}
+		// "Tonho, ..." no começo também chama; o nome no meio da frase, não.
+		if (new RegExp(`^\\s*${escapar(this.cfg.nome)}(?![\\p{L}\\p{N}_@])`, "iu").test(texto)) mencionado = true;
 		// Menções a outras pessoas trazem o número delas: não vai para a IA.
 		texto = texto.replace(/@\d{6,}/g, "@alguém").trim();
 
