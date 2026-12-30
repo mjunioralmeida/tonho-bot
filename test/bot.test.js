@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apiFalsa, criarBot, falar, GRUPO, mensagem } from "./apoio.js";
 
-test("ignora conversa normal, nome solto, reply a outra pessoa, privado e mensagem antiga", async (t) => {
+test("ignora conversa normal, nome dentro de outra palavra, reply a outra pessoa, privado e mensagem antiga", async (t) => {
 	const api = await apiFalsa(t, () => falar("oi"));
 	const bot = criarBot(t, { OPENAI_API_BASE: api.base });
 	const casos = [
 		mensagem("bom dia, galera"),
-		mensagem("o Tonho é engraçado"),
+		mensagem("olha https://site.com/tonho"),
+		mensagem("o Antonho chegou"),
 		mensagem("Tonhão chegou"),
 		mensagem("tonho@bot.com"),
 		mensagem("contato@tonhobot.com"),
@@ -59,6 +60,15 @@ test("responde quando a mensagem começa com o nome", async (t) => {
 	for (const m of casos) await bot.receber(m);
 	assert.deepEqual(casos.map((m) => m.respostas[0]?.conteudo), Array(4).fill("fala!"));
 	assert.equal(api.pedidos[0].json.messages.at(-1).content, "Ana: Tonho, qual a boa?");
+});
+
+test("responde com o nome no meio ou no fim da frase", async (t) => {
+	const api = await apiFalsa(t, () => falar("fala!"));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base });
+	const casos = [mensagem("o que você acha, Tonho?"), mensagem("e aí tonho, bora"), mensagem("o Tonho é engraçado"), mensagem("fala (Tonho)")];
+	for (const m of casos) await bot.receber(m);
+	assert.deepEqual(casos.map((m) => m.respostas[0]?.conteudo), Array(4).fill("fala!"));
+	assert.equal(api.pedidos[0].json.messages.at(-1).content, "Ana: o que você acha, Tonho?");
 });
 
 test("pedido à IA: modelo, teto de tokens, persona e nenhum telefone", async (t) => {

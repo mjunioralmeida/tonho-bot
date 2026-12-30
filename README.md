@@ -12,7 +12,7 @@ Bot de WhatsApp para **um** grupo de amigos: conversa quando é chamado, faz
 figurinha, transcreve áudio e desenha o que pedirem. Dá para usar
 [sem pagar nada](#de-graça-com-groq-e-cloudflare).
 
-- **Fica quieto:** só responde quando é chamado: @, nome no começo, resposta a ele ou comando.
+- **Fica quieto:** só responde quando é chamado: @, nome na frase, resposta a ele ou comando.
 - **Custo controlado:** limite de respostas por hora e teto de tokens por resposta.
 - **Do seu jeito:** a personalidade fica em um arquivo de texto.
 - **Se vira sozinho:** reconecta quando a internet cai.
@@ -88,10 +88,10 @@ reage com ❌ até liberar.
 | `/imagina ...` | Desenha o que for pedido. Recusa pessoas reais, nudez e violência. |
 | `/reseta` | Apaga o contexto da conversa. |
 
-Também valem como chamado, sem precisar do @: começar a mensagem com o nome
+Também valem como chamado, sem precisar do @: escrever o nome em qualquer parte da frase
 (`Tonho, ...`) e responder a uma mensagem de texto dele.
 
-Ele ignora todo o resto: conversa normal, o nome no meio da frase, resposta a uma figurinha
+Ele ignora todo o resto: conversa normal, resposta a uma figurinha
 dele, conversa privada e outros grupos.
 
 ## Configuração (.env)
