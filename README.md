@@ -74,6 +74,7 @@ dele, conversa privada e outros grupos.
 | `OPENAI_API_BASE` | OpenAI | Endereço de qualquer API compatível. |
 | `MODEL` / `FALLBACK_MODEL` | `gpt-6-luna` / `gpt-5.6-luna` | Modelo principal e reserva. |
 | `REASONING_EFFORT` | `none` | Deixe vazio se o provedor recusar o parâmetro. |
+| `FALLBACK_REASONING_EFFORT` / `FALLBACK_MAX_TOKENS` | iguais aos do principal | Esforço e teto de tokens só do modelo reserva. |
 | `TOKENS_PARAM` | `max_completion_tokens` | Alguns provedores usam `max_tokens`. |
 | `TRANSCRICAO_*` | OpenAI, `gpt-transcribe` | Base, chave e modelo só para `/escreva`. |
 | `LIMITE_POR_HORA` | 30 | Respostas em qualquer janela de 60 minutos. |

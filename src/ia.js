@@ -42,7 +42,7 @@ export async function conversar(ia, mensagens) {
 		log.aviso(`Modelo ${ia.modelo} falhou: ${erro.message}`);
 		// Chave recusada falharia igual no modelo reserva.
 		if (!ia.reserva || ia.reserva === ia.modelo || erro.status === 401) throw erro;
-		return completar(ia, ia.reserva, mensagens);
+		return completar({ ...ia, esforco: ia.esforcoReserva, maxTokens: ia.maxTokensReserva }, ia.reserva, mensagens);
 	}
 }
 

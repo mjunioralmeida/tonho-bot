@@ -137,6 +137,16 @@ test("modelo reserva entra quando o principal falha; 401 não tenta de novo", as
 	assert.deepEqual(m2.reacoes, ["❌"]);
 });
 
+test("modelo reserva usa o próprio esforço e teto de tokens", async (t) => {
+	const api = await apiFalsa(t, (_, n) => (n === 1 ? { status: 429, dados: {} } : falar("oi")));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base, REASONING_EFFORT: "none", FALLBACK_REASONING_EFFORT: "low", FALLBACK_MAX_TOKENS: "800" });
+	await bot.receber(mensagem("@Tonho oi"));
+	assert.deepEqual(
+		api.pedidos.map(({ json }) => [json.model, json.reasoning_effort, json.max_completion_tokens]),
+		[["gpt-6-luna", "none", 300], ["reserva", "low", 800]]
+	);
+});
+
 test("só atende o grupo ativado com o código, lembra dele e pode ser movido", async (t) => {
 	const api = await apiFalsa(t, () => falar("oi"));
 	const { cfg } = criarBot(t, { OPENAI_API_BASE: api.base });

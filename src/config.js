@@ -27,6 +27,9 @@ export function carregarConfig(env = process.env, raiz = RAIZ) {
 			esforco: texto("REASONING_EFFORT"),
 			paramTokens: texto("TOKENS_PARAM", "max_completion_tokens"),
 			maxTokens: inteiro("MAX_TOKENS", 300),
+			// O modelo reserva pode exigir outro esforço e gastar tokens pensando.
+			esforcoReserva: texto("FALLBACK_REASONING_EFFORT", texto("REASONING_EFFORT")),
+			maxTokensReserva: inteiro("FALLBACK_MAX_TOKENS", inteiro("MAX_TOKENS", 300)),
 		},
 		transcricao: {
 			base: semBarra(texto("TRANSCRICAO_API_BASE", base)),
