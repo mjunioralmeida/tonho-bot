@@ -113,6 +113,7 @@ dele, conversa privada e outros grupos.
 | `PESQUISA_MODEL` / `PESQUISA_FALLBACK_MODEL` | vazio | Modelos da Groq com `browser_search`, para o `/pesquisar`. |
 | `PESQUISAS_POR_HORA` | 10 | Limite de pesquisas por hora. |
 | `LIMITE_POR_HORA` | 30 | Respostas em qualquer janela de 60 minutos. |
+| `LIMITE_POR_PESSOA` | 15 | Quantas dessas respostas uma mesma pessoa pode usar. |
 | `MAX_TOKENS` | 300 | Teto de tokens por resposta. |
 | `MAX_HISTORICO` | 20 | Mensagens de contexto guardadas. |
 | `MAX_AUDIO_SEGUNDOS` | 300 | Duração máxima de um áudio. |
@@ -120,8 +121,10 @@ dele, conversa privada e outros grupos.
 | `BOT_NAME`, `PREFIX`, `TIMEZONE` | Tonho, `/`, São Paulo | Nome, prefixo dos comandos e fuso. |
 | `GRUPO_ID` | vazio | Fixa o grupo pelo ID, sem usar `/ativar`. |
 
-O tom das respostas fica em `persona.txt` e vale na mensagem seguinte, sem
-reiniciar. Mudanças no `.env` exigem `./tonho.sh start` de novo.
+O tom das respostas, inclusive das pesquisas, fica em `persona.txt` e vale na mensagem seguinte, sem
+reiniciar. Para ele lembrar de coisas da turma, crie um `memoria.md` com um fato por linha
+(até 3.000 caracteres). Também vale na hora, fica fora do Git e só quem cuida do bot escreve nele:
+nada do grupo é gravado lá. Mudanças no `.env` exigem `./tonho.sh start` de novo.
 
 ## Custo
 
@@ -163,6 +166,7 @@ dizer que o @ não foi reconhecido como sendo dele; digitar `@Tonho` à mão fun
   e números de telefone em menções são removidos. Avise o pessoal.
 - No `/imagina`, o pedido vai para a API de conversa e a descrição, para a Cloudflare.
 - No `/pesquisar`, o pedido e a mensagem citada vão para a Groq, que busca pelo Exa.
+- O `memoria.md` vai para a API em cada conversa: não ponha nada íntimo.
 - O contexto fica só na memória e some ao reiniciar.
 - A pasta `dados/` guarda a sessão do WhatsApp, que dá acesso à conta. Está fora
   do Git; não copie nem compartilhe.
@@ -173,6 +177,7 @@ dizer que o @ não foi reconhecido como sendo dele; digitar `@Tonho` à mão fun
 src/index.js      entrada: carrega o .env e liga o bot
 src/conexao.js    WhatsApp Web, QR e reconexão
 src/bot.js        menções, comandos e ativação do grupo
+src/defesa.js     proteção contra quem tenta enganar o bot
 src/ia.js         conversa e transcrição
 src/midia.js      figurinhas e áudio
 src/limite.js     limites por hora

@@ -52,6 +52,7 @@ export function carregarConfig(env = process.env, raiz = RAIZ) {
 			porHora: inteiro("PESQUISAS_POR_HORA", 10),
 		},
 		limitePorHora: inteiro("LIMITE_POR_HORA", 30),
+		limitePorPessoa: inteiro("LIMITE_POR_PESSOA", 15),
 		maxHistorico: inteiro("MAX_HISTORICO", 20),
 		nome: texto("BOT_NAME", "Tonho"),
 		prefixo: texto("PREFIX", "/"),
@@ -59,6 +60,7 @@ export function carregarConfig(env = process.env, raiz = RAIZ) {
 		grupoId: texto("GRUPO_ID"),
 		ffmpeg: texto("FFMPEG", "ffmpeg"),
 		persona: path.join(raiz, "persona.txt"),
+		memoria: path.resolve(raiz, texto("MEMORIA", "memoria.md")),
 		dados,
 	};
 }

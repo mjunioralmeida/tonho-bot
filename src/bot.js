@@ -3,21 +3,25 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import wwebjs from "whatsapp-web.js";
 import { gravarPrivado, lerJson } from "./arquivos.js";
+import { limparNome, PATADA, REGRAS_DEFESA, umaLinha, vazou } from "./defesa.js";
 import { Historico } from "./historico.js";
 import { conversar, gerarImagem, pesquisar, prepararPedidoDeImagem, transcrever } from "./ia.js";
-import { Limite } from "./limite.js";
+import { Limite, LimitePorPessoa } from "./limite.js";
 import { log } from "./log.js";
 import { figurinhaParaImagem, imagemParaFigurinha, imagemParaJpeg, prepararAudio, videoParaFigurinha } from "./midia.js";
 
 const { MessageMedia } = wwebjs;
 
 const MAX_TEXTO = 1000; // caracteres por mensagem mandados para a IA
+const MAX_MEMORIA = 3000; // caracteres; vai em toda conversa, então gasta tokens
 const MAX_BYTES = 20 * 1024 * 1024;
 const IDADE_MAXIMA = 2 * 60; // segundos; evita responder a fila que chega após uma queda
 
 const idTexto = (id) => (typeof id === "string" ? id : (id?._serialized ?? id?.$1 ?? ""));
 // "5511999@c.us" e "5511999:12@c.us" são a mesma conta.
 const usuario = (id) => idTexto(id).replace(/(:\d+)?@.*/, "");
+// A biblioteca pode deixar author vazio quando o WhatsApp muda o formato do ID; o original fica em _data.
+const autor = (mensagem) => usuario(mensagem.author) || usuario(mensagem._data?.author);
 const escapar = (texto) => texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const cortar = (texto) => (texto.length > MAX_TEXTO ? `${texto.slice(0, MAX_TEXTO)}…` : texto);
 
@@ -41,6 +45,7 @@ export class Bot {
 	constructor(cfg, { limite, historico } = {}) {
 		this.cfg = cfg;
 		this.limite = limite ?? new Limite(cfg.limitePorHora, path.join(cfg.dados, "limite.json"));
+		this.limitePessoa = new LimitePorPessoa(cfg.limitePorPessoa, path.join(cfg.dados, "limite-pessoa.json"));
 		this.historico = historico ?? new Historico(cfg.maxHistorico);
 		this.arquivoGrupo = path.join(cfg.dados, "grupo.json");
 		const salvo = lerJson(this.arquivoGrupo, {});
@@ -131,7 +136,7 @@ export class Bot {
 			return this.fila;
 		}
 
-		const situacao = this.limite.pedir();
+		const situacao = this.pedirVez(mensagem);
 		if (situacao === "calado") return this.fila;
 		this.fila = this.fila
 			.then(() => this.despachar(mensagem, pedido, situacao))
@@ -139,8 +144,25 @@ export class Bot {
 		return this.fila;
 	}
 
-	async despachar(mensagem, pedido, situacao = this.limite.pedir()) {
+	// Primeiro o limite de quem pediu, depois o do grupo: quem já estourou não gasta a vaga dos outros.
+	pedirVez(mensagem) {
+		const quem = autor(mensagem);
+		if (quem) {
+			const pessoal = this.limitePessoa.consultar(quem);
+			if (pessoal !== "ok") return pessoal === "avisar" ? "avisar-pessoa" : "calado";
+		}
+		const situacao = this.limite.pedir();
+		if (quem && situacao === "ok") this.limitePessoa.registrar(quem);
+		return situacao;
+	}
+
+	async despachar(mensagem, pedido, situacao = this.pedirVez(mensagem)) {
 		if (situacao === "calado") return;
+		if (situacao === "avisar-pessoa") {
+			log.aviso(`Limite de ${this.cfg.limitePorPessoa} respostas por hora atingido por uma pessoa.`);
+			const minutos = this.limitePessoa.minutosParaLiberar(autor(mensagem));
+			return mensagem.reply(`Calma aí, você já me chamou ${this.cfg.limitePorPessoa} vezes nessa hora 😮‍💨 Deixa os outros falarem. Volto a te responder em uns ${minutos} min.`);
+		}
 		return situacao === "avisar" ? this.avisarLimite(mensagem) : this.atender(mensagem, pedido);
 	}
 
@@ -199,12 +221,12 @@ export class Bot {
 
 	async conversa(mensagem, texto) {
 		this.exigirIa(this.cfg.ia.chave);
-		const quem = mensagem._data?.notifyName || "Alguém";
-		let pergunta = `${quem}: ${cortar(texto || "(só te marcou, sem escrever nada)")}`;
+		const quem = limparNome(mensagem._data?.notifyName, "Alguém");
+		let pergunta = `${quem}: ${cortar(umaLinha(texto) || "(só te marcou, sem escrever nada)")}`;
 		const citada = await this.citada(mensagem).catch(() => null);
 		if (citada?.body) {
-			const autor = citada.fromMe ? this.cfg.nome : citada._data?.notifyName || "alguém";
-			const trecho = cortar(citada.body.replace(/@\d{6,}/g, "@alguém"));
+			const autor = citada.fromMe ? this.cfg.nome : limparNome(citada._data?.notifyName, "alguém");
+			const trecho = cortar(umaLinha(citada.body.replace(/@\d{6,}/g, "@alguém")));
 			pergunta = `[em resposta a ${autor}: "${trecho}"]\n${pergunta}`;
 		}
 
@@ -213,11 +235,13 @@ export class Bot {
 		const chat = await mensagem.getChat().catch(() => null);
 		await chat?.sendStateTyping().catch(() => {});
 		try {
-			const resposta = await conversar(this.cfg.ia, [
-				{ role: "system", content: await this.persona() },
+			const persona = await this.persona();
+			const bruta = await conversar(this.cfg.ia, [
+				{ role: "system", content: persona + (await this.memoria()) },
 				...this.historico.ler(grupo),
 				entrada,
 			]);
+			const resposta = this.semVazamento(bruta, persona);
 			await mensagem.reply(resposta, undefined, { linkPreview: false });
 			this.historico.adicionar(grupo, entrada, { role: "assistant", content: resposta });
 		} finally {
@@ -229,12 +253,35 @@ export class Bot {
 		return new Date().toLocaleString("pt-BR", { timeZone: this.cfg.fuso, dateStyle: "full", timeStyle: "short" });
 	}
 
+	semVazamento(resposta, persona) {
+		if (!vazou(resposta, persona)) return resposta;
+		log.aviso("A resposta repetia as instruções do bot e foi trocada.");
+		return PATADA;
+	}
+
 	// Lida a cada resposta: dá para mudar o tom sem reiniciar.
 	async persona() {
 		const texto = await fs.readFile(this.cfg.persona, "utf8");
 		return (
 			`${texto.replaceAll("{nome}", this.cfg.nome).trim()}\n\n` +
-			`Agora: ${this.agora()}. As mensagens chegam como "Nome: texto"; responda só com o texto, sem prefixo de nome.`
+			`Agora: ${this.agora()}. As mensagens chegam como "Nome: texto"; responda só com o texto, sem prefixo de nome.\n\n` +
+			REGRAS_DEFESA
+		);
+	}
+
+	// Fatos sobre a turma, escritos só por quem cuida do bot: nada do grupo grava aqui.
+	async memoria() {
+		const bruto = await fs.readFile(this.cfg.memoria, "utf8").catch((erro) => {
+			if (erro.code !== "ENOENT") log.aviso(`Não consegui ler a memória: ${erro.message}`);
+			return "";
+		});
+		const texto = bruto.replace(/<!--[^]*?-->/g, "").trim();
+		// Só títulos, sem nenhum fato embaixo: não há o que lembrar.
+		if (!texto.split("\n").some((linha) => linha.trim() && !linha.startsWith("#"))) return "";
+		if (texto.length > MAX_MEMORIA) log.aviso(`A memória passou de ${MAX_MEMORIA} caracteres; o resto foi ignorado.`);
+		return (
+			"\n\nO que você lembra da turma (pode citar quando tiver a ver com o assunto, sem despejar tudo):\n" +
+			texto.slice(0, MAX_MEMORIA)
 		);
 	}
 
@@ -301,18 +348,19 @@ export class Bot {
 	async pesquisar(mensagem, texto) {
 		if (!this.cfg.pesquisa.modelo) throw new ErroDeUso("Ainda não sei pesquisar. Quem cuida de mim precisa preencher PESQUISA_MODEL no .env.");
 		this.exigirIa(this.cfg.ia.chave);
-		const pedido = cortar(texto.startsWith(this.cfg.prefixo) ? texto.replace(/^\S+\s*/, "") : texto);
+		const pedido = cortar(umaLinha(texto.startsWith(this.cfg.prefixo) ? texto.replace(/^\S+\s*/, "") : texto));
 		const citada = await this.citada(mensagem).catch(() => null);
-		const trecho = citada?.body ? cortar(citada.body.replace(/@\d{6,}/g, "@alguém")) : "";
+		const trecho = citada?.body ? cortar(umaLinha(citada.body.replace(/@\d{6,}/g, "@alguém"))) : "";
 		if (!pedido && !trecho) throw new ErroDeUso(`Me diz o que procurar: ${this.cfg.prefixo}pesquisar quem inventou o pão de queijo.`);
 		if (this.limitePesquisa.pedir() !== "ok") {
 			throw new ErroDeUso(`Já pesquisei demais nessa última hora. Tenta em uns ${this.limitePesquisa.minutosParaLiberar()} min.`);
 		}
 		const pergunta = [trecho && `[sobre esta mensagem: "${trecho}"]`, pedido].filter(Boolean).join("\n");
-		const resposta = await pesquisar(this.cfg.ia, this.cfg.pesquisa, pergunta, this.agora());
+		const persona = await this.persona();
+		const resposta = this.semVazamento(await pesquisar(this.cfg.ia, this.cfg.pesquisa, pergunta, persona, this.agora()), persona);
 		await mensagem.reply(`🔎 ${resposta}`, undefined, { linkPreview: false });
 		// Entra no contexto para dar para continuar o assunto na conversa.
-		const quem = mensagem._data?.notifyName || "Alguém";
+		const quem = limparNome(mensagem._data?.notifyName, "Alguém");
 		this.historico.adicionar(
 			mensagem.from,
 			{ role: "user", content: `${quem}: ${pergunta}` },

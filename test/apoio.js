@@ -40,8 +40,9 @@ export const falar = (texto, fim = "stop") => ({
 });
 
 export function criarBot(t, env = {}) {
+	const dados = pastaTemporaria(t);
 	const cfg = carregarConfig(
-		{ OPENAI_API_KEY: "chave-de-teste", FALLBACK_MODEL: "reserva", FFMPEG, DADOS_DIR: pastaTemporaria(t), ...env },
+		{ OPENAI_API_KEY: "chave-de-teste", FALLBACK_MODEL: "reserva", FFMPEG, DADOS_DIR: dados, MEMORIA: path.join(dados, "memoria.md"), ...env },
 		RAIZ
 	);
 	const bot = new Bot(cfg);
