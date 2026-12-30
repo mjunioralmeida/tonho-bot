@@ -28,17 +28,27 @@ UNIT
 }
 
 mostrar_qr() {
-	echo "Esperando o QR (Ctrl+C sai sem desligar o bot)..."
-	local anterior="" atual=""
+	local anterior="" atual="" estado="" desde
+	desde="@$(date +%s)"
+	# Redesenha por cima, sem rolar a tela: só os pontos do QR mudam.
+	pintar() { printf '\033[H%s\033[J\n' "${1//$'\n'/$'\033[K\n'}"; }
+	printf '\033[2J'
+	pintar "Esperando o QR (Ctrl+C sai sem desligar o bot)..."
 	while systemctl --user is-active --quiet "$SERVICO"; do
-		if [ -f dados/qr.txt ]; then
-			atual="$(cat dados/qr.txt 2>/dev/null || true)"
-			if [ -n "$atual" ] && [ "$atual" != "$anterior" ]; then
-				printf '\n%s\nEscaneie com o número SECUNDÁRIO. O QR se renova sozinho.\n' "$atual"
+		atual="$(cat dados/qr.txt 2>/dev/null || true)"
+		if [ -n "$atual" ]; then
+			if [ "$atual" != "$anterior" ]; then
+				pintar "$atual"$'\n'"Escaneie com o número SECUNDÁRIO. O QR se renova sozinho."$'\n'"Atualizado às $(date +%T). Ctrl+C sai sem desligar o bot."
 				anterior="$atual"
+				estado=qr
 			fi
-		elif [ -n "$anterior" ]; then
-			echo "QR lido ou expirado. Confira com ./tonho.sh logs"
+		elif [ "$estado" = qr ]; then
+			pintar "QR lido ou expirado. Aguardando o WhatsApp..."
+			anterior=""
+			estado=aguardando
+		fi
+		if [ "$estado" = aguardando ] && grep -q "está no ar" <<< "$(journalctl --user -u "$SERVICO" --since "$desde" -o cat --no-pager)"; then
+			pintar "Conectado! O código para ativar o grupo está em ./tonho.sh logs"
 			return
 		fi
 		sleep 1

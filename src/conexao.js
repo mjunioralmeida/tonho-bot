@@ -26,6 +26,24 @@ export function criarCliente(cfg) {
 	});
 }
 
+// O WhatsApp Web passou a pôr um endereço na frente do QR, e a biblioteca (1.34.8)
+// ainda monta o formato antigo: o celular lê, mas o vínculo cai com LOGOUT.
+// Por isso vale o QR que a própria página mostra. Ver wwebjs/whatsapp-web.js#202000.
+export async function qrDaPagina(cliente, qr, tentativas = 10, intervalo = 300) {
+	if (!cliente.pupPage) return qr;
+	const ref = qr.split(",")[0];
+	let pintado;
+	for (let i = 0; i < tentativas; i++) {
+		pintado = await cliente.pupPage
+			.evaluate(() => document.querySelector("[data-ref]")?.getAttribute("data-ref"))
+			.catch(() => null);
+		// Logo após a troca, a página ainda pode estar com o QR anterior.
+		if (pintado?.includes(ref)) return pintado;
+		await espera(intervalo);
+	}
+	return pintado || qr;
+}
+
 // Mantém um cliente conectado: quando a sessão cai, derruba o navegador e abre outro.
 export class Conexao {
 	constructor(cfg, bot, { fabrica = criarCliente, tempos = {} } = {}) {
@@ -36,6 +54,7 @@ export class Conexao {
 		this.arquivoQr = path.join(cfg.dados, "qr.txt");
 		this.parando = false;
 		this.ultimoAvisoQr = 0;
+		this.vezQr = 0;
 	}
 
 	async rodar() {
@@ -63,7 +82,11 @@ export class Conexao {
 			const sinal = () => (ultimoSinal = Date.now());
 			cliente.on("qr", (qr) => {
 				sinal();
-				this.mostrarQr(qr).catch((erro) => log.erro(`QR: ${erro.message}`));
+				const vez = ++this.vezQr;
+				qrDaPagina(cliente, qr)
+					// Descarta se já chegou outro QR ou se o aparelho conectou nesse meio-tempo.
+					.then((atual) => (vez === this.vezQr ? this.mostrarQr(atual) : undefined))
+					.catch((erro) => log.erro(`QR: ${erro.message}`));
 			});
 			cliente.on("loading_screen", sinal);
 			cliente.on("authenticated", () => {
@@ -139,6 +162,7 @@ export class Conexao {
 	}
 
 	apagarQr() {
+		this.vezQr++;
 		fs.rmSync(this.arquivoQr, { force: true });
 	}
 

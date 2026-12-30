@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import { test } from "node:test";
-import { Conexao } from "../src/conexao.js";
+import { Conexao, qrDaPagina } from "../src/conexao.js";
 import { criarBot } from "./apoio.js";
 
 const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -38,4 +38,11 @@ test("reconecta quando cai, quando trava e quando nem abre; QR some ao autentica
 	conexao.parar();
 	await fim;
 	assert.ok(clientes[3].destruido);
+});
+
+test("o QR mostrado é o da página, esperando ela trocar o anterior", async () => {
+	const novo = "https://wa.me/settings/linked_devices#2@novo,a,b,c,1";
+	const pagina = (...respostas) => ({ pupPage: { evaluate: async () => (respostas.length > 1 ? respostas.shift() : respostas[0]) } });
+	assert.equal(await qrDaPagina(pagina("https://wa.me/x#2@velho,a,b,c,1", novo), "2@novo,a,b,c,1", 3, 1), novo);
+	assert.equal(await qrDaPagina(pagina(undefined), "2@novo,a,b,c,1", 2, 1), "2@novo,a,b,c,1");
 });
