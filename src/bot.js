@@ -5,7 +5,7 @@ import wwebjs from "whatsapp-web.js";
 import { gravarPrivado, lerJson } from "./arquivos.js";
 import { limparNome, PATADA, REGRAS_DEFESA, umaLinha, vazou } from "./defesa.js";
 import { Historico } from "./historico.js";
-import { conversar, gerarImagem, pesquisar, prepararPedidoDeImagem, transcrever } from "./ia.js";
+import { conversarNoGrupo, gerarImagem, pesquisar, prepararPedidoDeImagem, transcrever } from "./ia.js";
 import { Limite, LimitePorPessoa } from "./limite.js";
 import { log } from "./log.js";
 import { Aprendizado, extrairFatos } from "./memoria.js";
@@ -240,7 +240,7 @@ export class Bot {
 		await chat?.sendStateTyping().catch(() => {});
 		try {
 			const persona = await this.persona();
-			const bruta = await conversar(this.cfg.ia, [
+			const bruta = await conversarNoGrupo(this.cfg, [
 				{ role: "system", content: persona + (await this.memoria()) },
 				...this.historico.ler(grupo),
 				entrada,
@@ -273,7 +273,9 @@ export class Bot {
 	}
 
 	semVazamento(resposta, persona) {
-		if (!vazou(resposta, persona)) return resposta;
+		// Os exemplos de resposta da persona ("fala" -> "resposta") podem ser repetidos sem problema.
+		const instrucoes = persona.split("\n").filter((linha) => !linha.includes("->")).join("\n");
+		if (!vazou(resposta, instrucoes)) return resposta;
 		log.aviso("A resposta repetia as instruções do bot e foi trocada.");
 		return PATADA;
 	}
@@ -361,6 +363,17 @@ export class Bot {
 		const audio = await prepararAudio(this.cfg.ffmpeg, dados, maxSegundos);
 		const texto = await transcrever(this.cfg.transcricao, audio);
 		await mensagem.reply(texto ? `📝 ${texto}` : "Não entendi nada nesse áudio.");
+		if (texto) this.lembrarComando(mensagem, `pediu para transcrever um áudio, que dizia: "${cortar(umaLinha(texto))}"`, "Tá aí o que o áudio diz.");
+	}
+
+	// O resultado de um comando entra no contexto, para dar para falar dele depois.
+	lembrarComando(mensagem, oQue, resposta) {
+		const quem = limparNome(mensagem._data?.notifyName, "Alguém");
+		this.historico.adicionar(
+			mensagem.from,
+			{ role: "user", content: `[${quem} ${oQue}]` },
+			{ role: "assistant", content: resposta }
+		);
 	}
 
 	async imagina(mensagem, texto) {
@@ -369,13 +382,14 @@ export class Bot {
 		this.exigirIa(this.cfg.ia.chave);
 		const pedido = cortar(texto.replace(/^\S+\s*/, ""));
 		if (!pedido) throw new ErroDeUso(`Me diz o que desenhar: ${this.cfg.prefixo}imagina um gato astronauta.`);
-		const descricao = await prepararPedidoDeImagem(this.cfg.ia, pedido);
+		const descricao = await prepararPedidoDeImagem(this.cfg, pedido);
 		if (!descricao) throw new ErroDeUso("Essa eu não desenho 🙅 Nada de gente real, nudez ou coisa pesada.");
 		if (this.limiteImagem.pedir() !== "ok") {
 			throw new ErroDeUso(`Já desenhei demais nessa última hora. Tenta em uns ${this.limiteImagem.minutosParaLiberar()} min.`);
 		}
 		const jpeg = await imagemParaJpeg(await gerarImagem(this.cfg.imagem, descricao));
 		await mensagem.reply(new MessageMedia("image/jpeg", jpeg.toString("base64"), "imagem.jpg"));
+		this.lembrarComando(mensagem, `pediu um desenho e você mandou a imagem de: ${umaLinha(pedido)}`, "Tá aí o desenho.");
 	}
 
 	async pesquisar(mensagem, texto) {
@@ -390,14 +404,15 @@ export class Bot {
 		}
 		const pergunta = [trecho && `[sobre esta mensagem: "${trecho}"]`, pedido].filter(Boolean).join("\n");
 		const persona = await this.persona();
-		const resposta = this.semVazamento(await pesquisar(this.cfg.ia, this.cfg.pesquisa, pergunta, persona, this.agora()), persona);
+		const resposta = this.semVazamento(await pesquisar(this.cfg, pergunta, persona, this.agora()), persona);
 		await mensagem.reply(`🔎 ${resposta}`, undefined, { linkPreview: false });
 		// Entra no contexto para dar para continuar o assunto na conversa.
 		const quem = limparNome(mensagem._data?.notifyName, "Alguém");
 		this.historico.adicionar(
 			mensagem.from,
 			{ role: "user", content: `${quem}: ${pergunta}` },
-			{ role: "assistant", content: resposta }
+			// Sem as fontes: senão ele passa a citar fonte na conversa normal.
+			{ role: "assistant", content: resposta.replace(/\n\s*\*?Fontes?:[^]*$/i, "") }
 		);
 	}
 

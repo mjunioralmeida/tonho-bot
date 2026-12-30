@@ -113,6 +113,7 @@ dele, conversa privada e outros grupos.
 | `IMAGEM_MODEL` / `IMAGENS_POR_HORA` | FLUX.2 klein 4B / 10 | Modelo e limite de imagens por hora. |
 | `PESQUISA_MODEL` / `PESQUISA_FALLBACK_MODEL` | vazio | Modelos da Groq com `browser_search`, para o `/pesquisar`. |
 | `PESQUISAS_POR_HORA` | 10 | Limite de pesquisas por hora. |
+| `CONVERSA_CLOUDFLARE_MODEL` | vazio | Modelo da Cloudflare para a conversa, antes do `MODEL`. Divide a cota com o `/imagina`. |
 | `APRENDER_MODEL` / `APRENDER_A_CADA` | vazio / 8 | Modelo que escolhe o que lembrar e a cada quantas falas. Vazio = não aprende. |
 | `LIMITE_POR_HORA` | 30 | Respostas em qualquer janela de 60 minutos. |
 | `LIMITE_POR_PESSOA` | 15 | Quantas dessas respostas uma mesma pessoa pode usar. |
@@ -172,6 +173,7 @@ dizer que o @ não foi reconhecido como sendo dele; digitar `@Tonho` à mão fun
 - O `memoria.md` vai para a API em cada conversa: não ponha nada íntimo.
 - Se `APRENDER_MODEL` estiver ligado, fatos que a pessoa contar de si ao bot ficam salvos em `dados/`.
   Avise o pessoal; `/esquecer` apaga os de quem mandar.
+- Com `CONVERSA_CLOUDFLARE_MODEL`, a conversa vai para a Cloudflare.
 - O contexto fica só na memória e some ao reiniciar.
 - A pasta `dados/` guarda a sessão do WhatsApp, que dá acesso à conta. Está fora
   do Git; não copie nem compartilhe.
