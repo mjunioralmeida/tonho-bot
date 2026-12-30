@@ -68,6 +68,8 @@ REASONING_EFFORT=none
 FALLBACK_REASONING_EFFORT=low
 FALLBACK_MAX_TOKENS=800
 TRANSCRICAO_MODEL=whisper-large-v3-turbo
+PESQUISA_MODEL=openai/gpt-oss-20b
+PESQUISA_FALLBACK_MODEL=openai/gpt-oss-120b
 ```
 
 Para o `/imagina`, no painel da Cloudflare abra **Workers AI > REST API**, crie o token
@@ -86,6 +88,7 @@ reage com ❌ até liberar.
 | `/img` | Em resposta a uma figurinha, devolve a imagem. Se for animada, só o primeiro quadro. |
 | `/escreva` | Em resposta a um áudio ou vídeo, transcreve. |
 | `/imagina ...` | Desenha o que for pedido. Recusa pessoas reais, nudez e violência. |
+| `/pesquisar ...` | Procura na internet e responde com as fontes. Também vale pedir: `Tonho, pesquisa ...`. Só na Groq. |
 | `/reseta` | Apaga o contexto da conversa. |
 
 Também valem como chamado, sem precisar do @: escrever o nome em qualquer parte da frase
@@ -107,6 +110,8 @@ dele, conversa privada e outros grupos.
 | `TRANSCRICAO_*` | OpenAI, `gpt-transcribe` | Base, chave e modelo só para `/escreva`. |
 | `CLOUDFLARE_*` | vazio | Conta e token do `/imagina`. Salve com `./tonho.sh imagem`. |
 | `IMAGEM_MODEL` / `IMAGENS_POR_HORA` | FLUX.2 klein 4B / 10 | Modelo e limite de imagens por hora. |
+| `PESQUISA_MODEL` / `PESQUISA_FALLBACK_MODEL` | vazio | Modelos da Groq com `browser_search`, para o `/pesquisar`. |
+| `PESQUISAS_POR_HORA` | 10 | Limite de pesquisas por hora. |
 | `LIMITE_POR_HORA` | 30 | Respostas em qualquer janela de 60 minutos. |
 | `MAX_TOKENS` | 300 | Teto de tokens por resposta. |
 | `MAX_HISTORICO` | 20 | Mensagens de contexto guardadas. |
@@ -157,6 +162,7 @@ dizer que o @ não foi reconhecido como sendo dele; digitar `@Tonho` à mão fun
   quem falou e os áudios do `/escreva`. O resto da conversa do grupo não é enviado,
   e números de telefone em menções são removidos. Avise o pessoal.
 - No `/imagina`, o pedido vai para a API de conversa e a descrição, para a Cloudflare.
+- No `/pesquisar`, o pedido e a mensagem citada vão para a Groq, que busca pelo Exa.
 - O contexto fica só na memória e some ao reiniciar.
 - A pasta `dados/` guarda a sessão do WhatsApp, que dá acesso à conta. Está fora
   do Git; não copie nem compartilhe.

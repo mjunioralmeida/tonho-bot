@@ -4,7 +4,7 @@ import path from "node:path";
 import wwebjs from "whatsapp-web.js";
 import { gravarPrivado, lerJson } from "./arquivos.js";
 import { Historico } from "./historico.js";
-import { conversar, gerarImagem, prepararPedidoDeImagem, transcrever } from "./ia.js";
+import { conversar, gerarImagem, pesquisar, prepararPedidoDeImagem, transcrever } from "./ia.js";
 import { Limite } from "./limite.js";
 import { log } from "./log.js";
 import { figurinhaParaImagem, imagemParaFigurinha, imagemParaJpeg, prepararAudio, videoParaFigurinha } from "./midia.js";
@@ -20,6 +20,12 @@ const idTexto = (id) => (typeof id === "string" ? id : (id?._serialized ?? id?.$
 const usuario = (id) => idTexto(id).replace(/(:\d+)?@.*/, "");
 const escapar = (texto) => texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const cortar = (texto) => (texto.length > MAX_TEXTO ? `${texto.slice(0, MAX_TEXTO)}…` : texto);
+
+// "Tonho, pesquisa...", "certo tonho, busque...", "pode procurar...": o verbo vem no começo ou logo
+// depois do nome. "A polícia procura fulano" não é pedido.
+const ENCHIMENTO = "por favor|pfv|pode|consegue|certo|beleza|então|agora|aí|ai|e|me|vai|dá|uma|faz|faça|fazer|você|vc|tu|lá|só";
+const VERBOS = "pesquis(?:a|ar|e)|busc(?:a|ar)|busque|procur(?:a|ar|e)";
+const PEDE_PESQUISA = new RegExp(`^[\\s,.:;!?-]*(?:(?:${ENCHIMENTO})[\\s,.:;!?-]+)*(?:${VERBOS})(?![\\p{L}\\p{N}_])`, "iu");
 
 export class ErroDeUso extends Error {}
 
@@ -44,6 +50,7 @@ export class Bot {
 		gravarPrivado(this.arquivoGrupo, JSON.stringify({ id: salvo.id, codigo: this.codigo }));
 		this.limiteAudio = new Limite(cfg.transcricao.minutosPorHora * 60, path.join(cfg.dados, "limite-audio.json"));
 		this.limiteImagem = new Limite(cfg.imagem.porHora, path.join(cfg.dados, "limite-imagem.json"));
+		this.limitePesquisa = new Limite(cfg.pesquisa.porHora, path.join(cfg.dados, "limite-pesquisa.json"));
 		this.meusIds = new Set();
 		this.fila = Promise.resolve();
 		this.comandos = {
@@ -51,6 +58,8 @@ export class Bot {
 			img: this.imagem,
 			escreva: this.escreva,
 			imagina: this.imagina,
+			pesquisar: this.pesquisar,
+			pesquisa: this.pesquisar,
 			reseta: this.reseta,
 			reset: this.reseta,
 		};
@@ -90,7 +99,7 @@ export class Bot {
 		this.grupo = mensagem.from;
 		gravarPrivado(this.arquivoGrupo, JSON.stringify({ id: this.grupo, codigo: this.codigo }));
 		log.info("Grupo ativado. Todos os outros serão ignorados.");
-		return mensagem.reply(`Cheguei! 🎉 Me marca com @ ou usa ${Object.keys(this.comandos).slice(0, 4).map((c) => this.cfg.prefixo + c).join(", ")}.`);
+		return mensagem.reply(`Cheguei! 🎉 Me marca com @ ou usa ${Object.keys(this.comandos).slice(0, 5).map((c) => this.cfg.prefixo + c).join(", ")}.`);
 	}
 
 	// Entrada de toda mensagem recebida. A fila mantém a ordem da conversa.
@@ -148,7 +157,14 @@ export class Bot {
 		);
 	}
 
+	querPesquisa(texto) {
+		if (!this.cfg.pesquisa.modelo) return false;
+		const depoisDoNome = texto.split(new RegExp(`(?<![\\p{L}\\p{N}_])${escapar(this.cfg.nome)}(?![\\p{L}\\p{N}_])`, "iu"));
+		return depoisDoNome.some((trecho) => PEDE_PESQUISA.test(trecho));
+	}
+
 	async atender(mensagem, { comando, texto, mencionado }) {
+		if (!comando && this.querPesquisa(texto)) comando = "pesquisar";
 		const reagir = (emoji) =>
 			mensagem.react(emoji).catch((erro) => log.aviso(`Não consegui reagir: ${erro?.message ?? erro}`));
 		log.info(comando ? `Comando ${this.cfg.prefixo}${comando}` : mencionado ? "Menção" : "Resposta a uma mensagem do bot");
@@ -209,13 +225,16 @@ export class Bot {
 		}
 	}
 
+	agora() {
+		return new Date().toLocaleString("pt-BR", { timeZone: this.cfg.fuso, dateStyle: "full", timeStyle: "short" });
+	}
+
 	// Lida a cada resposta: dá para mudar o tom sem reiniciar.
 	async persona() {
 		const texto = await fs.readFile(this.cfg.persona, "utf8");
-		const agora = new Date().toLocaleString("pt-BR", { timeZone: this.cfg.fuso, dateStyle: "full", timeStyle: "short" });
 		return (
 			`${texto.replaceAll("{nome}", this.cfg.nome).trim()}\n\n` +
-			`Agora: ${agora}. As mensagens chegam como "Nome: texto"; responda só com o texto, sem prefixo de nome.`
+			`Agora: ${this.agora()}. As mensagens chegam como "Nome: texto"; responda só com o texto, sem prefixo de nome.`
 		);
 	}
 
@@ -277,6 +296,28 @@ export class Bot {
 		}
 		const jpeg = await imagemParaJpeg(await gerarImagem(this.cfg.imagem, descricao));
 		await mensagem.reply(new MessageMedia("image/jpeg", jpeg.toString("base64"), "imagem.jpg"));
+	}
+
+	async pesquisar(mensagem, texto) {
+		if (!this.cfg.pesquisa.modelo) throw new ErroDeUso("Ainda não sei pesquisar. Quem cuida de mim precisa preencher PESQUISA_MODEL no .env.");
+		this.exigirIa(this.cfg.ia.chave);
+		const pedido = cortar(texto.startsWith(this.cfg.prefixo) ? texto.replace(/^\S+\s*/, "") : texto);
+		const citada = await this.citada(mensagem).catch(() => null);
+		const trecho = citada?.body ? cortar(citada.body.replace(/@\d{6,}/g, "@alguém")) : "";
+		if (!pedido && !trecho) throw new ErroDeUso(`Me diz o que procurar: ${this.cfg.prefixo}pesquisar quem inventou o pão de queijo.`);
+		if (this.limitePesquisa.pedir() !== "ok") {
+			throw new ErroDeUso(`Já pesquisei demais nessa última hora. Tenta em uns ${this.limitePesquisa.minutosParaLiberar()} min.`);
+		}
+		const pergunta = [trecho && `[sobre esta mensagem: "${trecho}"]`, pedido].filter(Boolean).join("\n");
+		const resposta = await pesquisar(this.cfg.ia, this.cfg.pesquisa, pergunta, this.agora());
+		await mensagem.reply(`🔎 ${resposta}`, undefined, { linkPreview: false });
+		// Entra no contexto para dar para continuar o assunto na conversa.
+		const quem = mensagem._data?.notifyName || "Alguém";
+		this.historico.adicionar(
+			mensagem.from,
+			{ role: "user", content: `${quem}: ${pergunta}` },
+			{ role: "assistant", content: resposta }
+		);
 	}
 
 	async reseta(mensagem) {

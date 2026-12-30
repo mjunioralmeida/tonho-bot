@@ -45,6 +45,12 @@ export function carregarConfig(env = process.env, raiz = RAIZ) {
 			modelo: texto("IMAGEM_MODEL", "@cf/black-forest-labs/flux-2-klein-4b"),
 			porHora: inteiro("IMAGENS_POR_HORA", 10),
 		},
+		// Usa a mesma base e chave da IA; o modelo precisa ter a ferramenta browser_search da Groq.
+		pesquisa: {
+			modelo: texto("PESQUISA_MODEL"),
+			reserva: texto("PESQUISA_FALLBACK_MODEL"),
+			porHora: inteiro("PESQUISAS_POR_HORA", 10),
+		},
 		limitePorHora: inteiro("LIMITE_POR_HORA", 30),
 		maxHistorico: inteiro("MAX_HISTORICO", 20),
 		nome: texto("BOT_NAME", "Tonho"),

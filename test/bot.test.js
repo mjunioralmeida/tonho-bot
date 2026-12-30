@@ -184,3 +184,53 @@ test("sem chave: avisa no grupo e não chama nada", async (t) => {
 	await criarBot(t, { OPENAI_API_KEY: "" }).receber(m);
 	assert.match(m.respostas[0].conteudo, /sem chave de IA/);
 });
+
+const PESQUISA = { PESQUISA_MODEL: "buscador", PESQUISA_FALLBACK_MODEL: "buscador-reserva" };
+
+test("/pesquisar usa a busca, limpa as citações e entra no contexto", async (t) => {
+	const api = await apiFalsa(t, () => falar("**Achei** isso【1†L9-L17】.\nFontes: Site"));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base, ...PESQUISA });
+	const m = mensagem("/pesquisar pão de queijo");
+	await bot.receber(m);
+	const { json } = api.pedidos[0];
+	assert.equal(json.model, "buscador");
+	assert.deepEqual(json.tools, [{ type: "browser_search" }]);
+	assert.equal(json.tool_choice, "required");
+	assert.equal(json.messages.at(-1).content, "pão de queijo");
+	assert.equal(m.respostas[0].conteudo, "🔎 *Achei* isso.\nFontes: Site");
+	assert.deepEqual(m.reacoes, ["⏳", "✅"]);
+	await bot.receber(mensagem("@Tonho e aí?"));
+	assert.equal(api.pedidos[1].json.tools, undefined);
+	assert.equal(api.pedidos[1].json.messages.length, 4);
+});
+
+test("pesquisa também quando pedem na conversa, e só quando pedem", async (t) => {
+	const api = await apiFalsa(t, () => falar("ok"));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base, ...PESQUISA });
+	const sim = [
+		"Certo tonho, busque informações sobre 20th century boys",
+		"Tonho, pesquisa o preço do dólar",
+		"@Tonho pode pesquisar isso?",
+		"tonho por favor procure um filme bom",
+		"pesquisa sobre capivaras, Tonho",
+		"Tonho, faz uma busca sobre capivaras",
+	];
+	const nao = ["Tonho, a polícia procura você", "Tonho, buscando paz", "Tonho, qual a boa?", "a pesquisa do Tonho deu errado"];
+	for (const texto of [...sim, ...nao]) await bot.receber(mensagem(texto));
+	assert.deepEqual(api.pedidos.map((p) => Boolean(p.json.tools)), [...sim.map(() => true), ...nao.map(() => false)]);
+});
+
+test("pesquisa: reserva, limite próprio, pedido vazio e sem configurar", async (t) => {
+	const api = await apiFalsa(t, (p) => (p.json.model === "buscador" ? { status: 429, dados: {} } : falar("achei")));
+	const bot = criarBot(t, { OPENAI_API_BASE: api.base, ...PESQUISA, PESQUISAS_POR_HORA: "1" });
+	const [vazio, um, dois] = [mensagem("/pesquisar"), mensagem("/pesquisar a"), mensagem("/pesquisar b")];
+	for (const m of [vazio, um, dois]) await bot.receber(m);
+	assert.match(vazio.respostas[0].conteudo, /Me diz o que procurar/);
+	assert.equal(um.respostas[0].conteudo, "🔎 achei");
+	assert.deepEqual(api.pedidos.map((p) => [p.json.model, p.json.tools.length]), [["buscador", 1], ["buscador-reserva", 1]]);
+	assert.match(dois.respostas[0].conteudo, /Já pesquisei demais/);
+
+	const semModelo = mensagem("/pesquisar a");
+	await criarBot(t, { OPENAI_API_BASE: api.base }).receber(semModelo);
+	assert.match(semModelo.respostas[0].conteudo, /Ainda não sei pesquisar/);
+});
