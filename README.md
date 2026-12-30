@@ -58,6 +58,7 @@ no grupo novo.
 | `/fig` | Imagem vira figurinha: na legenda ou em resposta. Vídeo e GIF viram figurinha animada (até 6 s). |
 | `/img` | Em resposta a uma figurinha, devolve a imagem. Se for animada, só o primeiro quadro. |
 | `/escreva` | Em resposta a um áudio ou vídeo, transcreve. |
+| `/imagina ...` | Desenha o que for pedido. Recusa pessoas reais, nudez e violência. |
 | `/reseta` | Apaga o contexto da conversa. |
 
 Também valem como chamado, sem precisar do @: começar a mensagem com o nome
@@ -77,6 +78,8 @@ dele, conversa privada e outros grupos.
 | `FALLBACK_REASONING_EFFORT` / `FALLBACK_MAX_TOKENS` | iguais aos do principal | Esforço e teto de tokens só do modelo reserva. |
 | `TOKENS_PARAM` | `max_completion_tokens` | Alguns provedores usam `max_tokens`. |
 | `TRANSCRICAO_*` | OpenAI, `gpt-transcribe` | Base, chave e modelo só para `/escreva`. |
+| `CLOUDFLARE_*` | vazio | Conta e token do `/imagina`. Salve com `./tonho.sh imagem`. |
+| `IMAGEM_MODEL` / `IMAGENS_POR_HORA` | FLUX.2 klein 4B / 10 | Modelo e limite de imagens por hora. |
 | `LIMITE_POR_HORA` | 30 | Respostas em qualquer janela de 60 minutos. |
 | `MAX_TOKENS` | 300 | Teto de tokens por resposta. |
 | `MAX_HISTORICO` | 20 | Mensagens de contexto guardadas. |
@@ -107,6 +110,7 @@ reiniciar. Mudanças no `.env` exigem `./tonho.sh start` de novo.
 ./tonho.sh logs       # Ctrl+C sai sem desligar
 ./tonho.sh qr         # mostra o QR quando for preciso escanear
 ./tonho.sh chave      # salva a chave de IA no .env e religa o bot
+./tonho.sh imagem     # salva a conta e o token da Cloudflare para o /imagina
 ./tonho.sh remover    # tira o serviço do systemd
 ```
 
@@ -125,6 +129,7 @@ dizer que o @ não foi reconhecido como sendo dele; digitar `@Tonho` à mão fun
 - Vão para a API: o que disserem ao bot, a mensagem citada, o nome de exibição de
   quem falou e os áudios do `/escreva`. O resto da conversa do grupo não é enviado,
   e números de telefone em menções são removidos. Avise o pessoal.
+- No `/imagina`, o pedido vai para a API de conversa e a descrição, para a Cloudflare.
 - O contexto fica só na memória e some ao reiniciar.
 - A pasta `dados/` guarda a sessão do WhatsApp, que dá acesso à conta. Está fora
   do Git; não copie nem compartilhe.

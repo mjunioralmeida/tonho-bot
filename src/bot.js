@@ -4,10 +4,10 @@ import path from "node:path";
 import wwebjs from "whatsapp-web.js";
 import { gravarPrivado, lerJson } from "./arquivos.js";
 import { Historico } from "./historico.js";
-import { conversar, transcrever } from "./ia.js";
+import { conversar, gerarImagem, prepararPedidoDeImagem, transcrever } from "./ia.js";
 import { Limite } from "./limite.js";
 import { log } from "./log.js";
-import { figurinhaParaImagem, imagemParaFigurinha, prepararAudio, videoParaFigurinha } from "./midia.js";
+import { figurinhaParaImagem, imagemParaFigurinha, imagemParaJpeg, prepararAudio, videoParaFigurinha } from "./midia.js";
 
 const { MessageMedia } = wwebjs;
 
@@ -43,12 +43,14 @@ export class Bot {
 		this.codigo = salvo.codigo || String(randomInt(100_000, 1_000_000));
 		gravarPrivado(this.arquivoGrupo, JSON.stringify({ id: salvo.id, codigo: this.codigo }));
 		this.limiteAudio = new Limite(cfg.transcricao.minutosPorHora * 60, path.join(cfg.dados, "limite-audio.json"));
+		this.limiteImagem = new Limite(cfg.imagem.porHora, path.join(cfg.dados, "limite-imagem.json"));
 		this.meusIds = new Set();
 		this.fila = Promise.resolve();
 		this.comandos = {
 			fig: this.figurinha,
 			img: this.imagem,
 			escreva: this.escreva,
+			imagina: this.imagina,
 			reseta: this.reseta,
 			reset: this.reseta,
 		};
@@ -152,7 +154,7 @@ export class Bot {
 		log.info(comando ? `Comando ${this.cfg.prefixo}${comando}` : mencionado ? "Menção" : "Resposta a uma mensagem do bot");
 		if (comando) await reagir("⏳");
 		try {
-			if (comando) await this.comandos[comando].call(this, mensagem);
+			if (comando) await this.comandos[comando].call(this, mensagem, texto);
 			else await this.conversa(mensagem, texto);
 			if (comando) await reagir("✅");
 		} catch (erro) {
@@ -260,6 +262,21 @@ export class Bot {
 		const audio = await prepararAudio(this.cfg.ffmpeg, dados, maxSegundos);
 		const texto = await transcrever(this.cfg.transcricao, audio);
 		await mensagem.reply(texto ? `📝 ${texto}` : "Não entendi nada nesse áudio.");
+	}
+
+	async imagina(mensagem, texto) {
+		const { conta, token } = this.cfg.imagem;
+		if (!conta || !token) throw new ErroDeUso("Ainda não sei desenhar. Quem cuida de mim precisa rodar ./tonho.sh imagem.");
+		this.exigirIa(this.cfg.ia.chave);
+		const pedido = cortar(texto.replace(/^\S+\s*/, ""));
+		if (!pedido) throw new ErroDeUso(`Me diz o que desenhar: ${this.cfg.prefixo}imagina um gato astronauta.`);
+		const descricao = await prepararPedidoDeImagem(this.cfg.ia, pedido);
+		if (!descricao) throw new ErroDeUso("Essa eu não desenho 🙅 Nada de gente real, nudez ou coisa pesada.");
+		if (this.limiteImagem.pedir() !== "ok") {
+			throw new ErroDeUso(`Já desenhei demais nessa última hora. Tenta em uns ${this.limiteImagem.minutosParaLiberar()} min.`);
+		}
+		const jpeg = await imagemParaJpeg(await gerarImagem(this.cfg.imagem, descricao));
+		await mensagem.reply(new MessageMedia("image/jpeg", jpeg.toString("base64"), "imagem.jpg"));
 	}
 
 	async reseta(mensagem) {

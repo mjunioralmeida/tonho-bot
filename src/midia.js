@@ -61,6 +61,10 @@ export async function figurinhaParaImagem(figurinha) {
 		.toBuffer();
 }
 
+export async function imagemParaJpeg(imagem) {
+	return sharp(imagem, { limitInputPixels: MAX_PIXELS }).jpeg({ quality: 90 }).toBuffer();
+}
+
 // Reduz para voz mono e corta no teto, que também é o teto de custo.
 export async function prepararAudio(binario, midia, maxSegundos) {
 	return ffmpeg(binario, midia, "ogg", [

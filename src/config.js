@@ -38,6 +38,13 @@ export function carregarConfig(env = process.env, raiz = RAIZ) {
 			maxSegundos: inteiro("MAX_AUDIO_SEGUNDOS", 300),
 			minutosPorHora: inteiro("MAX_AUDIO_MINUTOS_POR_HORA", 15),
 		},
+		imagem: {
+			base: semBarra(texto("CLOUDFLARE_API_BASE", "https://api.cloudflare.com/client/v4")),
+			conta: texto("CLOUDFLARE_ACCOUNT_ID"),
+			token: texto("CLOUDFLARE_API_TOKEN"),
+			modelo: texto("IMAGEM_MODEL", "@cf/black-forest-labs/flux-2-klein-4b"),
+			porHora: inteiro("IMAGENS_POR_HORA", 10),
+		},
 		limitePorHora: inteiro("LIMITE_POR_HORA", 30),
 		maxHistorico: inteiro("MAX_HISTORICO", 20),
 		nome: texto("BOT_NAME", "Tonho"),

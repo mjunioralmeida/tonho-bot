@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
 import Util from "whatsapp-web.js/src/util/Util.js";
-import { apiFalsa, criarBot, FFMPEG, mensagem, midia, pastaTemporaria } from "./apoio.js";
+import { apiFalsa, criarBot, falar, FFMPEG, mensagem, midia, pastaTemporaria } from "./apoio.js";
 
 const gerar = (pasta, nome, args) => {
 	const destino = path.join(pasta, nome);
@@ -47,6 +47,28 @@ test("/img transforma figurinha em PNG", async (t) => {
 	const info = await sharp(enviado(m)).metadata();
 	t.diagnostic(`saída: ${info.format} ${info.width}x${info.height}`);
 	assert.deepEqual([info.format, info.width, m.respostas[0].conteudo.mimetype], ["png", 512, "image/png"]);
+});
+
+test("/imagina traduz, gera e responde; recusa e limite não geram imagem", async (t) => {
+	const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: "red" } }).png().toBuffer();
+	const api = await apiFalsa(t, ({ url, json }) => {
+		if (url.includes("/ai/run/")) return { dados: { result: { image: png.toString("base64") }, success: true } };
+		return falar(json.messages.at(-1).content.includes("pelado") ? "nudez ou conteúdo sexual" : "OK: an astronaut cat");
+	});
+	const env = { OPENAI_API_BASE: api.base, CLOUDFLARE_API_BASE: api.base, CLOUDFLARE_ACCOUNT_ID: "conta", CLOUDFLARE_API_TOKEN: "tok", IMAGENS_POR_HORA: "1" };
+	const bot = criarBot(t, env);
+	const pedidos = ["/imagina um gato astronauta", "/imagina fulano pelado", "/imagina um cachorro", "/imagina"].map((p) => mensagem(p));
+	for (const m of pedidos) await bot.receber(m);
+	const geradas = api.pedidos.filter(({ url }) => url.includes("/ai/run/"));
+	assert.equal(geradas.length, 1);
+	assert.equal(geradas[0].url, "/v1/accounts/conta/ai/run/@cf/black-forest-labs/flux-2-klein-4b");
+	assert.equal(geradas[0].chave, "Bearer tok");
+	assert.ok(geradas[0].corpo.includes("an astronaut cat"));
+	assert.equal(api.pedidos[0].json.messages.at(-1).content, "um gato astronauta");
+	assert.equal(pedidos[0].respostas[0].conteudo.mimetype, "image/jpeg");
+	assert.match(pedidos[1].respostas[0].conteudo, /não desenho/);
+	assert.match(pedidos[2].respostas[0].conteudo, /desenhei demais/);
+	assert.match(pedidos[3].respostas[0].conteudo, /o que desenhar/);
 });
 
 test("/escreva converte áudio e vídeo com ffmpeg e manda para a transcrição", async (t) => {

@@ -70,13 +70,31 @@ guardar_chave() {
 	echo "Chave salva no .env."
 }
 
+guardar_imagem() {
+	[ -f .env ] || cp .env.example .env
+	chmod 600 .env
+	local conta="" token=""
+	conta="$(sed -n 's/^CLOUDFLARE_ACCOUNT_ID=//p' .env | tail -n 1)"
+	[ -n "$conta" ] || read -rp "Cole o Account ID da Cloudflare e aperte Enter: " conta
+	[[ "$conta" =~ ^[0-9a-f]{32}$ ]] || { echo "O Account ID tem 32 letras e números. Nada foi alterado."; exit 1; }
+	read -rsp "Cole o token da API e aperte Enter (ele não aparece na tela): " token
+	echo
+	[[ "$token" =~ ^[A-Za-z0-9._-]{30,}$ ]] || { echo "Isso não parece um token. Nada foi alterado."; exit 1; }
+	local novo
+	novo="$(mktemp .env.XXXXXX)"
+	{ grep -vE '^CLOUDFLARE_(ACCOUNT_ID|API_TOKEN)=' .env || true; printf 'CLOUDFLARE_ACCOUNT_ID=%s\nCLOUDFLARE_API_TOKEN=%s\n' "$conta" "$token"; } > "$novo"
+	mv "$novo" .env
+	echo "Conta e token salvos no .env."
+}
+
 case "${1:-}" in
 	chave)   guardar_chave; "$0" start ;;
+	imagem)  guardar_imagem; "$0" start ;;
 	start)   instalar; systemctl --user enable --quiet "$SERVICO"; systemctl --user restart "$SERVICO"; echo "Ligado. Primeira vez? Rode ./tonho.sh qr" ;;
 	stop)    systemctl --user disable --quiet --now "$SERVICO"; echo "Desligado." ;;
 	status)  systemctl --user status "$SERVICO" --no-pager -n 5 ;;
 	logs)    journalctl --user -u "$SERVICO" -n 100 -f ;;
 	qr)      mostrar_qr ;;
 	remover) systemctl --user disable --quiet --now "$SERVICO" 2>/dev/null || true; rm -f "$UNIDADE"; systemctl --user daemon-reload; echo "Serviço removido. A pasta do projeto continua aqui." ;;
-	*)       echo "Uso: ./tonho.sh start | stop | status | logs | qr | chave | remover"; exit 1 ;;
+	*)       echo "Uso: ./tonho.sh start | stop | status | logs | qr | chave | imagem | remover"; exit 1 ;;
 esac
