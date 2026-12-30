@@ -51,6 +51,8 @@ export function carregarConfig(env = process.env, raiz = RAIZ) {
 			reserva: texto("PESQUISA_FALLBACK_MODEL"),
 			porHora: inteiro("PESQUISAS_POR_HORA", 10),
 		},
+		// Vazio = não aprende sozinho.
+		aprender: { modelo: texto("APRENDER_MODEL"), aCada: inteiro("APRENDER_A_CADA", 8) },
 		limitePorHora: inteiro("LIMITE_POR_HORA", 30),
 		limitePorPessoa: inteiro("LIMITE_POR_PESSOA", 15),
 		maxHistorico: inteiro("MAX_HISTORICO", 20),

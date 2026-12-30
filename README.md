@@ -89,6 +89,7 @@ reage com ❌ até liberar.
 | `/escreva` | Em resposta a um áudio ou vídeo, transcreve. |
 | `/imagina ...` | Desenha o que for pedido. Recusa pessoas reais, nudez e violência. |
 | `/pesquisar ...` | Procura na internet e responde com as fontes. Também vale pedir: `Tonho, pesquisa ...`. Só na Groq. |
+| `/esquecer` | Apaga o que o bot aprendeu sozinho sobre quem mandou. |
 | `/reseta` | Apaga o contexto da conversa. |
 
 Também valem como chamado, sem precisar do @: escrever o nome em qualquer parte da frase
@@ -112,6 +113,7 @@ dele, conversa privada e outros grupos.
 | `IMAGEM_MODEL` / `IMAGENS_POR_HORA` | FLUX.2 klein 4B / 10 | Modelo e limite de imagens por hora. |
 | `PESQUISA_MODEL` / `PESQUISA_FALLBACK_MODEL` | vazio | Modelos da Groq com `browser_search`, para o `/pesquisar`. |
 | `PESQUISAS_POR_HORA` | 10 | Limite de pesquisas por hora. |
+| `APRENDER_MODEL` / `APRENDER_A_CADA` | vazio / 8 | Modelo que escolhe o que lembrar e a cada quantas falas. Vazio = não aprende. |
 | `LIMITE_POR_HORA` | 30 | Respostas em qualquer janela de 60 minutos. |
 | `LIMITE_POR_PESSOA` | 15 | Quantas dessas respostas uma mesma pessoa pode usar. |
 | `MAX_TOKENS` | 300 | Teto de tokens por resposta. |
@@ -124,7 +126,8 @@ dele, conversa privada e outros grupos.
 O tom das respostas, inclusive das pesquisas, fica em `persona.txt` e vale na mensagem seguinte, sem
 reiniciar. Para ele lembrar de coisas da turma, crie um `memoria.md` com um fato por linha
 (até 3.000 caracteres). Também vale na hora, fica fora do Git e só quem cuida do bot escreve nele:
-nada do grupo é gravado lá. Mudanças no `.env` exigem `./tonho.sh start` de novo.
+nada do grupo é gravado lá. Com `APRENDER_MODEL`, ele também aprende sozinho fatos leves que cada um
+contar de si, em `dados/aprendido.md`, que dá para ler e editar. Mudanças no `.env` exigem `./tonho.sh start` de novo.
 
 ## Custo
 
@@ -167,6 +170,8 @@ dizer que o @ não foi reconhecido como sendo dele; digitar `@Tonho` à mão fun
 - No `/imagina`, o pedido vai para a API de conversa e a descrição, para a Cloudflare.
 - No `/pesquisar`, o pedido e a mensagem citada vão para a Groq, que busca pelo Exa.
 - O `memoria.md` vai para a API em cada conversa: não ponha nada íntimo.
+- Se `APRENDER_MODEL` estiver ligado, fatos que a pessoa contar de si ao bot ficam salvos em `dados/`.
+  Avise o pessoal; `/esquecer` apaga os de quem mandar.
 - O contexto fica só na memória e some ao reiniciar.
 - A pasta `dados/` guarda a sessão do WhatsApp, que dá acesso à conta. Está fora
   do Git; não copie nem compartilhe.
@@ -179,6 +184,7 @@ src/conexao.js    WhatsApp Web, QR e reconexão
 src/bot.js        menções, comandos e ativação do grupo
 src/defesa.js     proteção contra quem tenta enganar o bot
 src/ia.js         conversa e transcrição
+src/memoria.js    o que o bot aprende sobre cada um
 src/midia.js      figurinhas e áudio
 src/limite.js     limites por hora
 src/historico.js  contexto da conversa
